@@ -123,7 +123,7 @@ class _Sidebar extends StatelessWidget {
                 SizedBox(width: 12),
                 Text('Pereкид',
                     style:
-                        TextStyle(fontSize: 21, fontWeight: FontWeight.w800)),
+                        TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
               ],
             ),
           ),
