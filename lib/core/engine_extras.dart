@@ -201,8 +201,13 @@ extension EngineExtras on Engine {
         'commit': commit,
       });
       final theirs = begin.body['nonce'];
+      if (begin.status == 404) {
+        throw ConnectException(
+            'На другом устройстве старая версия Pereкид. Установите там 1.1.0.');
+      }
       if (begin.status != 200 || theirs is! String) {
-        throw ConnectException('Другое устройство не поддерживает привязку');
+        throw ConnectException(
+            'Другое устройство сейчас не принимает привязку (ответ ${begin.status}). Повторите через пару минут.');
       }
       final device = DeviceInfo.fromJson(begin.body['device']);
       final key = randomHex(32);

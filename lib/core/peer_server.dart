@@ -108,6 +108,15 @@ class PeerServer {
     }
   }
 
+  PeerTarget? _from(HttpRequest request, Map<String, dynamic> body) {
+    final fingerprint = body['fp'];
+    final port = body['port'];
+    final address = request.connectionInfo?.remoteAddress.address;
+    if (fingerprint is! String || port is! int || address == null) return null;
+    return PeerTarget(
+        addresses: [address], port: port, fingerprint: fingerprint);
+  }
+
   Future<void> _pair(HttpRequest request) async {
     final body = await _readJson(request);
     final device = DeviceInfo.fromJson(body['device']);
@@ -134,7 +143,8 @@ class PeerServer {
       engine.peerPaired(device);
       return;
     }
-    final transfer = engine.hostOutgoing(slot.content!, device);
+    final transfer = engine.hostOutgoing(slot.content!, device,
+        from: _from(request, body));
     await _send(request.response, 200, {
       'mode': 'send',
       'id': transfer.id,
@@ -173,7 +183,8 @@ class PeerServer {
     final transfer = engine.hostIncoming(
         id, token, DeviceInfo.fromJson(body['device']), files, isText,
         rawFiles: body['files'] as List,
-        proof: body['proof'] is String ? body['proof'] as String : null);
+        proof: body['proof'] is String ? body['proof'] as String : null,
+        from: _from(request, body));
     var timedOut = false;
     final accepted = await transfer.decision.future.timeout(
       engine.decisionTimeout,

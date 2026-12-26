@@ -57,12 +57,10 @@ class HomeView extends StatelessWidget {
                 padding: const EdgeInsets.only(top: 12),
                 child: _Running(c, transfer),
               ),
-            if (c.engine.contacts.favorites.isNotEmpty) ...[
-              const SizedBox(height: 16),
-              const SectionTitle('Избранное'),
-              for (final contact in c.engine.contacts.favorites)
-                ContactTile(c, contact),
-            ],
+            const SizedBox(height: 16),
+            FavoritesSection(c),
+            const SizedBox(height: 8),
+            LinkedSection(c),
             if (c.engine.outbox.items.isNotEmpty) ...[
               const SizedBox(height: 8),
               OutboxList(c),

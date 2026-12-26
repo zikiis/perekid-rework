@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 
 import '../core/engine.dart';
 import 'app.dart';
+import 'background.dart';
 import 'contacts_view.dart';
 import 'dialogs.dart';
 import 'history_view.dart';
@@ -65,11 +66,40 @@ class SettingsView extends StatelessWidget {
                   ],
                 ),
               )),
-              if (engine.contacts.all.isNotEmpty) ...[
-                const SectionTitle('Мои устройства'),
+              LinkedSection(c),
+              const SizedBox(height: 12),
+              if (engine.contacts.all.any((d) => !d.linked)) ...[
+                const SectionTitle('Другие устройства'),
                 for (final contact in engine.contacts.all)
-                  ContactTile(c, contact),
+                  if (!contact.linked) ContactTile(c, contact),
               ],
+              card(Padding(
+                padding: const EdgeInsets.all(12),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    const Text('Фон'),
+                    const SizedBox(height: 10),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        for (final entry in backgrounds.entries)
+                          ChoiceChip(
+                            label: Text(entry.value.$1),
+                            selected: settings.background == entry.key,
+                            onSelected: (_) => c.setBackground(entry.key),
+                          ),
+                        ChoiceChip(
+                          label: const Text('Своё фото…'),
+                          selected: settings.background.startsWith('photo:'),
+                          onSelected: (_) => c.pickBackground(),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              )),
               if (Platform.isAndroid) card(_NotificationsTile(c)),
               card(Platform.isWindows
                   ? ListTile(

@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 
 import 'app.dart';
+import 'background.dart';
 import 'history_view.dart';
 import 'home_view.dart';
 import 'receive_view.dart';
@@ -68,10 +69,12 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
     return LayoutBuilder(builder: (context, constraints) {
       c.desktop = constraints.maxWidth >= 840;
       if (!c.desktop) {
-        return Scaffold(body: SafeArea(child: HomeView(c)));
+        return Scaffold(
+            body: AppBackground(c.engine, child: SafeArea(child: HomeView(c))));
       }
       return Scaffold(
-        body: ListenableBuilder(
+        body: AppBackground(c.engine,
+            child: ListenableBuilder(
           listenable: Listenable.merge([c, c.engine]),
           builder: (context, _) => Row(
             children: [
@@ -92,7 +95,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
               ),
             ],
           ),
-        ),
+        )),
       );
     });
   }
@@ -177,8 +180,10 @@ class MobilePage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-        body: SafeArea(
-          child: Column(
+        body: AppBackground(
+          controller.engine,
+          child: SafeArea(
+            child: Column(
             children: [
               Padding(
                 padding: const EdgeInsets.fromLTRB(6, 6, 12, 0),
@@ -196,6 +201,6 @@ class MobilePage extends StatelessWidget {
               Expanded(child: sectionView(controller, section)),
             ],
           ),
-        ),
+        )),
       );
 }

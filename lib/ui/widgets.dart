@@ -26,7 +26,7 @@ class Panel extends StatelessWidget {
     final p = context.palette;
     final radius = BorderRadius.circular(24);
     return Material(
-      color: color ?? p.surface,
+      color: color ?? p.surface.withValues(alpha: 0.82),
       shape: RoundedRectangleBorder(
         borderRadius: radius,
         side: BorderSide(color: borderColor ?? p.outline),

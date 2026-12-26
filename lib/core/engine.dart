@@ -369,8 +369,13 @@ class Engine extends ChangeNotifier {
       {String? code, String? secret}) async {
     final client = await PeerClient.connect(target);
     try {
-      final reply = await client.postJson('/v1/pair',
-          {'code': code, 'secret': secret, 'device': self.toJson()});
+      final reply = await client.postJson('/v1/pair', {
+        'code': code,
+        'secret': secret,
+        'device': self.toJson(),
+        'fp': identity!.fingerprint,
+        'port': port,
+      });
       final body = reply.body;
       if (reply.status != 200) {
         throw ConnectException(switch (body['error']) {
@@ -397,7 +402,9 @@ class Engine extends ChangeNotifier {
                 (file['size'] as num).toInt())
         ],
         isText: body['text'] == true,
-      )..remote = target;
+      )
+        ..remote = target
+        ..peerTarget = target;
       _askUser(transfer);
       return ConnectResult.incoming(transfer);
     } on ConnectException {
@@ -424,7 +431,8 @@ class Engine extends ChangeNotifier {
       status: TransferStatus.connecting,
     )
       ..text = content.text
-      ..remote = target;
+      ..remote = target
+      ..peerTarget = target;
     _track(transfer);
     _retry[transfer.id] = (target, content);
     if (_retry.length > 20) _retry.remove(_retry.keys.first);
@@ -661,7 +669,8 @@ class Engine extends ChangeNotifier {
     notifyListeners();
   }
 
-  Transfer hostOutgoing(Outgoing content, DeviceInfo device) {
+  Transfer hostOutgoing(Outgoing content, DeviceInfo device,
+      {PeerTarget? from}) {
     final transfer = Transfer(
       id: randomHex(16),
       token: randomHex(16),
@@ -669,7 +678,9 @@ class Engine extends ChangeNotifier {
       peer: device,
       items: content.metas(),
       isText: content.isText,
-    )..text = content.text;
+    )
+      ..text = content.text
+      ..peerTarget = from;
     outgoing[transfer.id] = content;
     _track(transfer);
     _events.add(OutgoingStartedEvent(transfer));
@@ -679,7 +690,7 @@ class Engine extends ChangeNotifier {
 
   Transfer hostIncoming(String id, String token, DeviceInfo device,
       List<FileMeta> files, bool isText,
-      {List<Object?> rawFiles = const [], String? proof}) {
+      {List<Object?> rawFiles = const [], String? proof, PeerTarget? from}) {
     final transfer = Transfer(
       id: id,
       token: token,
@@ -687,7 +698,7 @@ class Engine extends ChangeNotifier {
       peer: device,
       items: files,
       isText: isText,
-    );
+    )..peerTarget = from;
     final contact = contacts.byId(device.id);
     final key = contact?.key;
     final verified = key != null &&
@@ -761,6 +772,7 @@ class Engine extends ChangeNotifier {
     if (transfer.status == TransferStatus.done) {
       _retry.remove(transfer.id);
       sawNetwork();
+      _noteDevice(transfer);
     }
     final incoming = transfer.direction == TransferDirection.receive;
     if (transfer.status == TransferStatus.done) {
@@ -771,6 +783,26 @@ class Engine extends ChangeNotifier {
           'Передача не выполнена', '${transfer.title} · ${transfer.error}');
     }
     notifyListeners();
+  }
+
+  /// После удачной передачи устройство попадает в список, чтобы его можно
+  /// было добавить в избранное. Известные записи здесь не меняются.
+  void _noteDevice(Transfer transfer) {
+    final target = transfer.peerTarget;
+    final device = transfer.peer;
+    if (target == null ||
+        device.id.isEmpty ||
+        target.fingerprint.length != 64 ||
+        contacts.byId(device.id) != null) {
+      return;
+    }
+    contacts.put(Contact(
+        id: device.id,
+        fingerprint: target.fingerprint,
+        name: device.name,
+        os: device.os,
+        port: target.port,
+        addresses: target.addresses));
   }
 
   void _reportProgress(Transfer transfer) {

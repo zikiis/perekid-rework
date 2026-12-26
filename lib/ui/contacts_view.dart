@@ -47,6 +47,29 @@ class ContactTile extends StatelessWidget {
               ),
             ),
             IconButton(
+              tooltip: contact.favorite ? 'Убрать из избранного' : 'В избранное',
+              icon: Icon(
+                  contact.favorite
+                      ? Icons.star_rounded
+                      : Icons.star_border_rounded,
+                  color: contact.favorite ? Palette.amber : null),
+              onPressed: () {
+                contact.favorite = !contact.favorite;
+                c.engine.contacts.save();
+              },
+            ),
+            IconButton(
+              tooltip: contact.linked ? 'Привязано' : 'Привязать',
+              icon: Icon(
+                  contact.linked
+                      ? Icons.verified_user_rounded
+                      : Icons.add_link_rounded,
+                  color: contact.linked ? Palette.green : null),
+              onPressed: () => contact.linked
+                  ? showContact(context, c, contact)
+                  : c.linkDevice(contact),
+            ),
+            IconButton(
               tooltip: 'Карточка устройства',
               icon: const Icon(Icons.more_vert_rounded),
               onPressed: () => showContact(context, c, contact),
@@ -341,5 +364,119 @@ Future<void> showLinkRequest(
         ),
       );
     },
+  );
+}
+
+/// Разделы видны всегда, даже пустые, чтобы функции не приходилось искать.
+class FavoritesSection extends StatelessWidget {
+  const FavoritesSection(this.c, {super.key});
+  final AppController c;
+
+  @override
+  Widget build(BuildContext context) {
+    final favorites = c.engine.contacts.favorites;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const SectionTitle('Избранное'),
+        for (final contact in favorites) ContactTile(c, contact),
+        if (favorites.isEmpty)
+          Panel(
+            padding: const EdgeInsets.all(14),
+            child: Text(
+                'Нажмите ☆ у записи в истории или у найденного устройства.',
+                style: TextStyle(color: context.palette.muted)),
+          ),
+      ],
+    );
+  }
+}
+
+class LinkedSection extends StatelessWidget {
+  const LinkedSection(this.c, {super.key});
+  final AppController c;
+
+  @override
+  Widget build(BuildContext context) {
+    final linked = [
+      for (final contact in c.engine.contacts.all)
+        if (contact.linked) contact
+    ];
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const SectionTitle('Привязанные устройства'),
+        for (final contact in linked) ContactTile(c, contact),
+        FilledButton.tonalIcon(
+          icon: const Icon(Icons.add_link_rounded),
+          label: const Text('Привязать устройство'),
+          onPressed: () => pickDeviceToLink(context, c),
+        ),
+      ],
+    );
+  }
+}
+
+Future<void> pickDeviceToLink(BuildContext context, AppController c) {
+  return showDialog<void>(
+    context: context,
+    builder: (dialog) => ListenableBuilder(
+      listenable: c.engine,
+      builder: (context, _) {
+        final known = [
+          for (final contact in c.engine.contacts.all)
+            if (!contact.linked) contact
+        ];
+        final nearby = [
+          for (final peer in c.engine.peers)
+            if (c.engine.contacts.byId(peer.device.id) == null) peer
+        ];
+        Future<void> choose(PeerTarget? target) async {
+          if (target == null) return;
+          final contact = c.engine.remember(target);
+          if (contact == null) {
+            c.toast('Не удалось запомнить это устройство');
+          } else {
+            await c.linkDevice(contact);
+          }
+        }
+
+        return SimpleDialog(
+          title: const Text('Какое устройство привязать?'),
+          children: [
+            for (final contact in known)
+              SimpleDialogOption(
+                onPressed: () {
+                  Navigator.of(dialog).pop();
+                  c.linkDevice(contact);
+                },
+                child: Text(contact.name),
+              ),
+            for (final peer in nearby)
+              SimpleDialogOption(
+                onPressed: () {
+                  Navigator.of(dialog).pop();
+                  choose(peer.target);
+                },
+                child: Text('${peer.device.name} · рядом'),
+              ),
+            if (known.isEmpty && nearby.isEmpty)
+              const Padding(
+                padding: EdgeInsets.fromLTRB(24, 0, 24, 8),
+                child: Text(
+                    'Устройств пока не видно. Откройте Pereкид на втором и введите его адрес из настроек.'),
+              ),
+            SimpleDialogOption(
+              onPressed: () async {
+                Navigator.of(dialog).pop();
+                await choose(await c.askAddress());
+              },
+              child: const Text('Ввести IP-адрес…',
+                  style: TextStyle(fontWeight: FontWeight.w700)),
+            ),
+          ],
+        );
+      },
+    ),
   );
 }

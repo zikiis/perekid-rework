@@ -267,6 +267,21 @@ class SendView extends StatelessWidget {
                     label: const Text('Отправить'),
                     onPressed: () => c.sendDraft(target),
                   ),
+                  const SizedBox(height: 8),
+                  // Работает и без автопоиска: после кода, QR или IP-адреса.
+                  OutlinedButton.icon(
+                    icon: const Icon(Icons.star_rounded),
+                    label: const Text('В избранное и привязка'),
+                    onPressed: () {
+                      final contact =
+                          c.engine.remember(target, favorite: true);
+                      if (contact == null) {
+                        c.toast('Не удалось запомнить это устройство');
+                      } else {
+                        showContact(context, c, contact);
+                      }
+                    },
+                  ),
                 ],
               ),
             ),

@@ -30,6 +30,9 @@ class Transfer extends ChangeNotifier {
 
   /// Отправитель доказал, что это привязанное устройство.
   bool verified = false;
+
+  /// Как снова найти другое устройство (для списка устройств).
+  PeerTarget? peerTarget;
   String? warning;
   String? text;
   String? error;

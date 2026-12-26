@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import '../core/engine.dart';
 import '../core/util.dart';
 import 'app.dart';
+import 'contacts_view.dart';
 import 'dialogs.dart';
 import 'theme.dart';
 import 'widgets.dart';
@@ -20,6 +21,7 @@ class HistoryTile extends StatelessWidget {
     final p = context.palette;
     final done = entry.status == TransferStatus.done;
     final color = done ? Palette.green : Palette.red;
+    final contact = c.engine.contacts.byId(entry.peerId);
     return Panel(
       padding: const EdgeInsets.all(14),
       onTap: () => showHistoryDetails(context, c, entry),
@@ -53,7 +55,21 @@ class HistoryTile extends StatelessWidget {
               ],
             ),
           ),
-          const Icon(Icons.chevron_right_rounded),
+          if (contact != null)
+            IconButton(
+              tooltip: contact.favorite ? 'Убрать из избранного' : 'В избранное',
+              icon: Icon(
+                  contact.favorite
+                      ? Icons.star_rounded
+                      : Icons.star_border_rounded,
+                  color: contact.favorite ? Palette.amber : null),
+              onPressed: () {
+                contact.favorite = !contact.favorite;
+                c.engine.contacts.save();
+              },
+            )
+          else
+            const Icon(Icons.chevron_right_rounded),
         ],
       ),
     );
@@ -165,15 +181,22 @@ class HistoryView extends StatelessWidget {
             itemCount: entries.isEmpty ? 2 : entries.length + 1,
             itemBuilder: (context, i) {
               if (i == 0) {
-                return SectionTitle(
-                  'Всего записей: ${entries.length}',
-                  trailing: TextButton.icon(
-                    icon: const Icon(Icons.delete_outline_rounded),
-                    label: const Text('Очистить'),
-                    onPressed: entries.isEmpty
-                        ? null
-                        : () => clearHistory(context, c),
-                  ),
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    FavoritesSection(c),
+                    const SizedBox(height: 12),
+                    SectionTitle(
+                      'Всего записей: ${entries.length}',
+                      trailing: TextButton.icon(
+                        icon: const Icon(Icons.delete_outline_rounded),
+                        label: const Text('Очистить'),
+                        onPressed: entries.isEmpty
+                            ? null
+                            : () => clearHistory(context, c),
+                      ),
+                    ),
+                  ],
                 );
               }
               if (entries.isEmpty) {

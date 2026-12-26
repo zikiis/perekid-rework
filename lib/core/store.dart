@@ -168,6 +168,9 @@ class Settings {
   /// dark, light или system.
   String theme = 'dark';
 
+  /// aurora, ocean, sunset, graphite или photo:путь.
+  String background = 'aurora';
+
   static Future<Settings> load(String directory, String defaultName) async {
     final file = File(joinPath(directory, 'settings.json'));
     Map<String, dynamic> json = {};
@@ -183,7 +186,8 @@ class Settings {
     )
       ..downloadDirectory = (json['downloads'] as String?) ?? ''
       ..visible = json['visible'] != false
-      ..theme = (json['theme'] as String?) ?? 'dark';
+      ..theme = (json['theme'] as String?) ?? 'dark'
+      ..background = (json['background'] as String?) ?? 'aurora';
     await settings.save();
     return settings;
   }
@@ -196,5 +200,6 @@ class Settings {
         'downloads': downloadDirectory,
         'visible': visible,
         'theme': theme,
+        'background': background,
       }));
 }

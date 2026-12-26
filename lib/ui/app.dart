@@ -1,10 +1,13 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 
 import '../core/engine.dart';
+import '../core/util.dart';
 import '../platform/bridge.dart';
+import 'background.dart';
 import 'contacts_view.dart';
 import 'dialogs.dart';
 import 'shell.dart';
@@ -193,23 +196,66 @@ class AppController extends ChangeNotifier {
     }
   }
 
-  Future<void> connectByAddress() async {
+  /// Спрашивает IP:порт и отпечаток. null — отменено или не вышло.
+  Future<PeerTarget?> askAddress() async {
     var context = _overlay;
-    if (context == null) return;
+    if (context == null) return null;
     final input = await showDialog<String>(
         context: context, builder: (_) => const AddressDialog());
-    if (input == null) return;
+    if (input == null) return null;
     final target =
         await _busy('Подключаемся…', () => engine.probe(input));
     context = _overlay;
-    if (target == null || context == null || !context.mounted) return;
-    if (await confirm(
+    if (target == null || context == null || !context.mounted) return null;
+    final same = await confirm(
         context,
         'Это «${target.device?.name}»?',
         'Отпечаток: ${shortFingerprint(target.fingerprint)}\n\nСверьте его с настройками того устройства.',
-        'Совпадает')) {
-      draft.setTarget(target);
-      open(Section.send);
+        'Совпадает');
+    return same ? target : null;
+  }
+
+  Future<void> connectByAddress() async {
+    final target = await askAddress();
+    if (target == null) return;
+    draft.setTarget(target);
+    open(Section.send);
+  }
+
+  /// Копирует выбранную картинку в приложение и делает её фоном.
+  Future<void> pickBackground() async {
+    try {
+      final files = await bridge.pickFiles();
+      if (files.isEmpty) return;
+      final file = files.first;
+      final ext = file.name.split('.').last.toLowerCase();
+      if (!const ['jpg', 'jpeg', 'png', 'webp', 'bmp', 'gif'].contains(ext)) {
+        toast('Выберите картинку: JPG, PNG или WEBP');
+        return;
+      }
+      final path = joinPath(engine.dataDirectory,
+          'background-${DateTime.now().millisecondsSinceEpoch}.$ext');
+      final sink = File(path).openWrite();
+      try {
+        await sink.addStream(file.openRead());
+      } finally {
+        await sink.close();
+      }
+      await setBackground('photo:$path');
+    } catch (_) {
+      toast('Не удалось поставить этот фон');
+    }
+  }
+
+  Future<void> setBackground(String value) async {
+    final old = engine.settings.background;
+    await engine.updateSettings((s) => s.background = value);
+    if (old.startsWith('photo:') && old != value) {
+      try {
+        await File(old.substring(6)).delete();
+      } on FileSystemException {
+        // Уже удалён.
+      }
     }
   }
 
@@ -329,8 +375,9 @@ class AppController extends ChangeNotifier {
     } else {
       navigator.push(MaterialPageRoute<void>(
         builder: (_) => Scaffold(
-          body: SafeArea(
-              child: TransferView(controller: this, transfer: transfer)),
+          body: AppBackground(engine,
+              child: SafeArea(
+                  child: TransferView(controller: this, transfer: transfer))),
         ),
       ));
     }
