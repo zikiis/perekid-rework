@@ -201,6 +201,7 @@ class Engine extends ChangeNotifier {
         'port': port,
         'fp': identity?.fingerprint,
         'pairing': pairing.current != null,
+        'visible': settings.visible,
       };
 
   // ---------------------------------------------------------------- коды
@@ -273,8 +274,12 @@ class Engine extends ChangeNotifier {
             if (peer.pairing) peer.target
         ]);
     if (result == null && candidates == null) {
-      result = await attempt(
-          await scanSubnet(addresses, defaultPort, identity!.fingerprint));
+      final found =
+          await scanSubnet(addresses, defaultPort, identity!.fingerprint);
+      result = await attempt([
+        for (final item in found)
+          if (item.hello['pairing'] == true) item.target
+      ]);
     }
     if (result != null) return result;
     throw last ??

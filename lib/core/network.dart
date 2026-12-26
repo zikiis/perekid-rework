@@ -42,11 +42,17 @@ Future<List<String>> localAddresses() async {
   }
 }
 
+class Found {
+  Found(this.target, this.hello);
+  final PeerTarget target;
+  final Map<String, dynamic> hello;
+}
+
 /// Запасной поиск: опрашивает подсеть /24, если широковещание не проходит.
-Future<List<PeerTarget>> scanSubnet(
+Future<List<Found>> scanSubnet(
     List<String> own, int port, String ownFingerprint) async {
   final hosts = <String>{};
-  for (final address in own.take(2)) {
+  for (final address in own.take(3)) {
     final prefix = address.substring(0, address.lastIndexOf('.') + 1);
     for (var i = 1; i < 255; i++) {
       final host = '$prefix$i';
@@ -54,7 +60,7 @@ Future<List<PeerTarget>> scanSubnet(
     }
   }
   final queue = hosts.toList();
-  final found = <PeerTarget>[];
+  final found = <Found>[];
 
   Future<void> worker() async {
     while (queue.isNotEmpty) {
@@ -74,11 +80,11 @@ Future<List<PeerTarget>> scanSubnet(
             .timeout(const Duration(seconds: 2));
         final print = fingerprint;
         if (reply.body['app'] == 'perekid' &&
-            reply.body['pairing'] == true &&
             print != null &&
             print != ownFingerprint) {
-          found.add(
-              PeerTarget(addresses: [host], port: port, fingerprint: print));
+          found.add(Found(
+              PeerTarget(addresses: [host], port: port, fingerprint: print),
+              reply.body));
         }
       } catch (_) {
         // По этому адресу никого нет.
