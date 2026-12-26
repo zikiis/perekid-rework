@@ -86,9 +86,35 @@ jobs:
             dist/Perekid-Windows-portable.zip
           if-no-files-found: error
 
+  ios:
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v5
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+      - run: python3 tool/setup_platforms.py ios
+      - run: flutter pub get
+      - run: flutter build ios --release --no-codesign
+      - name: Pack unsigned IPA
+        run: |
+          mkdir -p dist Payload
+          cp -R build/ios/iphoneos/Runner.app Payload/
+          zip -qr dist/Perekid-unsigned.ipa Payload
+      - uses: actions/upload-artifact@v6
+        with:
+          name: Perekid-iOS
+          path: dist/Perekid-unsigned.ipa
+          if-no-files-found: error
+
   release:
-    needs: [android, windows]
-    if: github.event_name != 'pull_request'
+    needs: [android, windows, ios]
+    # Сбой iOS не должен мешать выпуску APK и EXE.
+    if: >-
+      !cancelled() && github.event_name != 'pull_request' &&
+      needs.android.result == 'success' && needs.windows.result == 'success'
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -104,4 +130,4 @@ jobs:
           --repo "${{ github.repository }}"
           --target "${{ github.sha }}"
           --title "Pereкид 1.0.${{ github.run_number }}"
-          --notes "Perekid.apk для Android, Perekid-Setup.exe и portable-версия для Windows."
+          --notes "Perekid.apk для Android, Perekid-Setup.exe и portable-версия для Windows, Perekid-unsigned.ipa для iPhone."
