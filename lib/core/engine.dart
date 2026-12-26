@@ -1,15 +1,19 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart' show PlatformException;
 
 import 'cancel.dart';
+import 'contacts.dart';
 import 'discovery.dart';
+import 'linking.dart';
 import 'models.dart';
 import 'network.dart';
+import 'outbox.dart';
 import 'pairing.dart';
 import 'peer_client.dart';
 import 'peer_server.dart';
@@ -20,6 +24,9 @@ import 'transfer.dart';
 import 'util.dart';
 
 export 'cancel.dart' show TransferError, ConnectException;
+export 'contacts.dart';
+export 'linking.dart' show shortFingerprint;
+export 'outbox.dart';
 export 'discovery.dart' show Peer;
 export 'models.dart';
 export 'pairing.dart';
@@ -27,10 +34,21 @@ export 'storage.dart';
 export 'store.dart';
 export 'transfer.dart';
 
+part 'engine_extras.dart';
+
+/// Сколько ждём на каждом этапе, прежде чем показать ошибку.
+class Timeouts {
+  static const connect = Duration(seconds: 8);
+  static const search = Duration(seconds: 30);
+  static const decision = Duration(seconds: 120);
+  static const stall = Duration(seconds: 45);
+}
+
 /// Связь ядра с системой: уведомления и защита фоновой передачи.
 abstract class Notifier {
   void notify(String title, String body);
   void setBusy(bool busy, String text);
+  void progress(String text, int percent);
 }
 
 class SilentNotifier implements Notifier {
@@ -39,6 +57,8 @@ class SilentNotifier implements Notifier {
   void notify(String title, String body) {}
   @override
   void setBusy(bool busy, String text) {}
+  @override
+  void progress(String text, int percent) {}
 }
 
 sealed class EngineEvent {}
@@ -92,6 +112,7 @@ class Engine extends ChangeNotifier {
     this.notifier = const SilentNotifier(),
     this.discoveryEnabled = true,
     this.preferredPort = defaultPort,
+    this.decisionTimeout = Timeouts.decision,
   });
 
   static const int defaultPort = 47817;
@@ -103,6 +124,15 @@ class Engine extends ChangeNotifier {
   final Notifier notifier;
   final bool discoveryEnabled;
   final int preferredPort;
+  final Duration decisionTimeout;
+  late ContactBook contacts;
+  late Outbox outbox;
+  final Map<String, (PeerTarget, Outgoing)> _retry = {};
+  final Map<String, _PendingLink> _links = {};
+  bool _pumping = false;
+  DateTime? _lastContact;
+  final DateTime _created = DateTime.now();
+  DateTime _lastProgress = DateTime.fromMillisecondsSinceEpoch(0);
 
   late Storage storage;
   late Settings settings;
@@ -134,6 +164,23 @@ class Engine extends ChangeNotifier {
       ? settings.downloadDirectory
       : joinPath(defaultDownloads, 'Pereкид');
 
+  /// Локальная сеть точно работает: кто-то виден или недавно подключался.
+  bool get lanAlive =>
+      peers.isNotEmpty ||
+      (_lastContact != null &&
+          DateTime.now().difference(_lastContact!) <
+              const Duration(minutes: 3));
+
+  /// Поиск уже должен был что-то найти.
+  bool get searchSettled =>
+      DateTime.now().difference(_created) > const Duration(seconds: 25);
+
+  void sawNetwork() {
+    final was = lanAlive;
+    _lastContact = DateTime.now();
+    if (!was) notifyListeners();
+  }
+
   /// Быстрая часть запуска: настройки и история.
   Future<void> load() async {
     await Directory(dataDirectory).create(recursive: true);
@@ -141,6 +188,12 @@ class Engine extends ChangeNotifier {
     history = History(dataDirectory);
     await history.load();
     history.addListener(notifyListeners);
+    contacts = ContactBook(dataDirectory);
+    await contacts.load();
+    contacts.addListener(notifyListeners);
+    outbox = Outbox(dataDirectory);
+    await outbox.load();
+    outbox.addListener(notifyListeners);
   }
 
   /// Сеть: сертификат, сервер и поиск устройств.
@@ -182,9 +235,27 @@ class Engine extends ChangeNotifier {
     _discovery?.stop();
     await _server?.stop();
     await history.flush();
+    await contacts.flush();
+    await outbox.flush();
   }
 
-  void peersChanged() => notifyListeners();
+  void peersChanged() {
+    var moved = false;
+    for (final peer in peers) {
+      final contact = contacts.byFingerprint(peer.target.fingerprint);
+      if (contact == null) continue;
+      if (!listEquals(contact.addresses, peer.target.addresses) ||
+          contact.port != peer.target.port) {
+        contact
+          ..addresses = List.of(peer.target.addresses)
+          ..port = peer.target.port;
+        moved = true;
+      }
+    }
+    if (moved) contacts.save();
+    notifyListeners();
+    unawaited(pumpOutbox());
+  }
   void refresh() => notifyListeners();
 
   Future<void> updateSettings(void Function(Settings settings) change) async {
@@ -245,7 +316,13 @@ class Engine extends ChangeNotifier {
   }
 
   Future<ConnectResult> connectByCode(String code,
-      {List<PeerTarget>? candidates}) async {
+          {List<PeerTarget>? candidates}) =>
+      _byCode(code, candidates).timeout(Timeouts.search,
+          onTimeout: () => throw ConnectException(
+              'Не нашли устройство за 30 секунд. Повторите или подключитесь по IP-адресу.'));
+
+  Future<ConnectResult> _byCode(
+      String code, List<PeerTarget>? candidates) async {
     if (!RegExp(r'^\d{6}$').hasMatch(code)) {
       throw ConnectException('Код состоит из 6 цифр');
     }
@@ -349,6 +426,8 @@ class Engine extends ChangeNotifier {
       ..text = content.text
       ..remote = target;
     _track(transfer);
+    _retry[transfer.id] = (target, content);
+    if (_retry.length > 20) _retry.remove(_retry.keys.first);
     unawaited(_push(transfer, target, content));
     return transfer;
   }
@@ -361,6 +440,10 @@ class Engine extends ChangeNotifier {
       if (transfer.status.isFinished) return;
       transfer.cancelToken.onCancel(client.close);
       transfer.setStatus(TransferStatus.waiting);
+      sawNetwork();
+      final files = [for (final item in transfer.items) item.toJson()];
+      final contact = contacts.byFingerprint(target.fingerprint);
+      final key = contact?.key;
       final reply = await client.postJson(
         '/v1/offer',
         {
@@ -369,9 +452,19 @@ class Engine extends ChangeNotifier {
           'device': self.toJson(),
           'ticket': target.ticket,
           'text': transfer.isText,
-          'files': [for (final item in transfer.items) item.toJson()],
+          'files': files,
+          'fp': identity!.fingerprint,
+          'port': port,
+          if (key != null)
+            'proof': offerProof(key,
+                senderId: settings.deviceId,
+                receiverId: contact!.id,
+                transferId: transfer.id,
+                token: transfer.token,
+                isText: transfer.isText,
+                files: files),
         },
-        timeout: const Duration(seconds: 150),
+        timeout: decisionTimeout + const Duration(seconds: 20),
       );
       if (reply.status != 200) {
         transfer.setStatus(
@@ -379,6 +472,11 @@ class Engine extends ChangeNotifier {
             reply.body['error'] == 'busy'
                 ? 'Получатель занят, попробуйте позже'
                 : 'Получатель не принял запрос');
+        return;
+      }
+      if (reply.body['reason'] == 'timeout') {
+        transfer.setStatus(
+            TransferStatus.failed, 'Получатель не ответил вовремя');
         return;
       }
       if (reply.body['accepted'] != true) {
@@ -424,7 +522,10 @@ class Engine extends ChangeNotifier {
         final response = await client.download(
             '/v1/t/${transfer.id}/file/$i', transfer.token);
         await receiveItem(
-            transfer, i, guardStream(response, transfer.cancelToken));
+            transfer,
+            i,
+            guardStream(
+                response.timeout(Timeouts.stall), transfer.cancelToken));
       }
       await client.postJson('/v1/t/${transfer.id}/done', const {},
           token: transfer.token);
@@ -577,7 +678,8 @@ class Engine extends ChangeNotifier {
   }
 
   Transfer hostIncoming(String id, String token, DeviceInfo device,
-      List<FileMeta> files, bool isText) {
+      List<FileMeta> files, bool isText,
+      {List<Object?> rawFiles = const [], String? proof}) {
     final transfer = Transfer(
       id: id,
       token: token,
@@ -586,7 +688,41 @@ class Engine extends ChangeNotifier {
       items: files,
       isText: isText,
     );
-    _askUser(transfer);
+    final contact = contacts.byId(device.id);
+    final key = contact?.key;
+    final verified = key != null &&
+        proof != null &&
+        sameSecret(
+            proof,
+            offerProof(key,
+                senderId: device.id,
+                receiverId: settings.deviceId,
+                transferId: id,
+                token: token,
+                isText: isText,
+                files: rawFiles));
+    if (verified) {
+      transfer.verified = true;
+      if (contact!.name != device.name) {
+        contact.name = device.name;
+        contacts.save();
+      }
+    } else if (key != null) {
+      transfer.warning =
+          'Называет себя «${contact!.name}», но ключ привязки не совпадает';
+    } else if (contacts.all
+        .any((c) => c.linked && c.id != device.id && c.name == device.name)) {
+      transfer.warning = 'Имя как у привязанного устройства, но это не оно';
+    }
+    if (verified && contact!.autoAccept) {
+      _track(transfer);
+      pending.add(transfer);
+      accept(transfer);
+      _events.add(AutoAcceptedEvent(transfer));
+      notifier.notify('Принимаем от ${contact.name}', transfer.summary);
+    } else {
+      _askUser(transfer);
+    }
     return transfer;
   }
 
@@ -606,6 +742,7 @@ class Engine extends ChangeNotifier {
     transfer.addListener(() {
       if (!transfer.status.isFinished) {
         _updateBusy();
+        _reportProgress(transfer);
       } else if (!finished) {
         finished = true;
         _finish(transfer);
@@ -621,6 +758,10 @@ class Engine extends ChangeNotifier {
     if (!transfer.decision.isCompleted) transfer.decision.complete(false);
     history.add(HistoryEntry.of(transfer, settings.deviceName));
     _updateBusy();
+    if (transfer.status == TransferStatus.done) {
+      _retry.remove(transfer.id);
+      sawNetwork();
+    }
     final incoming = transfer.direction == TransferDirection.receive;
     if (transfer.status == TransferStatus.done) {
       notifier.notify(incoming ? 'Получено' : 'Доставлено',
@@ -630,6 +771,15 @@ class Engine extends ChangeNotifier {
           'Передача не выполнена', '${transfer.title} · ${transfer.error}');
     }
     notifyListeners();
+  }
+
+  void _reportProgress(Transfer transfer) {
+    if (transfer.status != TransferStatus.transferring) return;
+    final now = DateTime.now();
+    if (now.difference(_lastProgress) < const Duration(seconds: 1)) return;
+    _lastProgress = now;
+    notifier.progress('${transfer.title} · ${transfer.peer.name}',
+        (transfer.progress * 100).floor());
   }
 
   void _updateBusy() {
@@ -643,15 +793,24 @@ class Engine extends ChangeNotifier {
     final now = DateTime.now();
     for (final transfer in List<Transfer>.of(active)) {
       final idle = now.difference(transfer.lastActivity);
-      if (transfer.status == TransferStatus.transferring) {
-        if (idle > const Duration(seconds: 90)) {
-          fail(transfer, 'Соединение потеряно');
-        }
-      } else if (idle > const Duration(minutes: 3)) {
-        fail(transfer, 'Нет ответа от другого устройства');
+      switch (transfer.status) {
+        case TransferStatus.transferring:
+          if (idle > Timeouts.stall) {
+            fail(transfer, 'Связь пропала во время передачи. Повторите.');
+          }
+        case TransferStatus.connecting:
+          if (idle > const Duration(seconds: 20)) {
+            fail(transfer, 'Не удалось подключиться. Повторите.');
+          }
+        default:
+          if (idle > decisionTimeout + const Duration(seconds: 30)) {
+            fail(transfer, 'Нет ответа от другого устройства');
+          }
       }
     }
     if (pairing.expireIfNeeded()) notifyListeners();
+    unawaited(pumpOutbox());
+    if (_ticks == 5) notifyListeners();
     if (++_ticks % 2 == 0) {
       final next = await localAddresses();
       if (!listEquals(next, addresses)) {

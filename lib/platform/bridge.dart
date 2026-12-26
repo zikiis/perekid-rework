@@ -16,10 +16,13 @@ class DeviceDetails {
 
 /// Данные, с которыми приложение открыли: QR-ссылка или «Поделиться».
 class LaunchData {
-  LaunchData({this.link, this.text, this.files = const []});
+  LaunchData({this.link, this.text, this.files = const [], this.target});
   final String? link;
   final String? text;
   final List<SourceFile> files;
+
+  /// Id устройства, выбранного в Direct Share.
+  final String? target;
 }
 
 /// Мост к нативному коду (MainActivity.kt и perekid_native.cpp).
@@ -113,6 +116,7 @@ class NativeBridge implements Notifier {
     return LaunchData(
       link: map['link'] as String?,
       text: map['text'] as String?,
+      target: map['target'] as String?,
       files: [
         for (final item in (map['files'] as List?) ?? const [])
           AndroidSourceFile.fromMap(item as Map)
@@ -136,6 +140,22 @@ class NativeBridge implements Notifier {
   void notify(String title, String body) {
     _invoke<void>('notify', {'title': title, 'body': body});
   }
+
+  @override
+  void progress(String text, int percent) {
+    _invoke<void>('progress', {'text': text, 'percent': percent});
+  }
+
+  /// null там, где разрешение на уведомления не нужно.
+  Future<bool?> notificationsEnabled() =>
+      _invoke<bool>('notificationsEnabled');
+
+  Future<void> openNotificationSettings() =>
+      _invoke<void>('openNotificationSettings');
+
+  /// Избранные устройства в меню «Поделиться».
+  Future<void> setShareTargets(List<Map<String, String>> targets) =>
+      _invoke<void>('setShareTargets', {'targets': targets});
 
   @override
   void setBusy(bool busy, String text) {

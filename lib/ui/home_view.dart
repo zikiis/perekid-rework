@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../core/engine.dart';
 import 'app.dart';
+import 'contacts_view.dart';
 import 'dialogs.dart';
 import 'history_view.dart';
 import 'theme.dart';
@@ -38,7 +39,11 @@ class HomeView extends StatelessWidget {
           padding: EdgeInsets.all(wide ? 28 : 16),
           children: [
             if (!wide) _Header(c),
-            if (c.vpnActive) const _VpnWarning(),
+            if (c.vpnActive &&
+                !c.vpnDismissed &&
+                c.engine.searchSettled &&
+                !c.engine.lanAlive)
+              _VpnWarning(c.dismissVpn),
             const SizedBox(height: 14),
             if (wide)
               Row(children: [
@@ -52,6 +57,16 @@ class HomeView extends StatelessWidget {
                 padding: const EdgeInsets.only(top: 12),
                 child: _Running(c, transfer),
               ),
+            if (c.engine.contacts.favorites.isNotEmpty) ...[
+              const SizedBox(height: 16),
+              const SectionTitle('Избранное'),
+              for (final contact in c.engine.contacts.favorites)
+                ContactTile(c, contact),
+            ],
+            if (c.engine.outbox.items.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              OutboxList(c),
+            ],
             const SizedBox(height: 16),
             SectionTitle(
               'История перекидов · ${history.length}',
@@ -152,22 +167,28 @@ class _Header extends StatelessWidget {
 }
 
 class _VpnWarning extends StatelessWidget {
-  const _VpnWarning();
+  const _VpnWarning(this.onClose);
+  final VoidCallback onClose;
 
   @override
   Widget build(BuildContext context) => Padding(
         padding: const EdgeInsets.only(top: 12),
         child: Panel(
           borderColor: Palette.amber,
-          padding: const EdgeInsets.all(14),
-          child: const Row(
+          padding: const EdgeInsets.fromLTRB(14, 8, 4, 8),
+          child: Row(
             children: [
-              Icon(Icons.vpn_key_rounded, color: Palette.amber),
-              SizedBox(width: 12),
-              Expanded(
+              const Icon(Icons.vpn_key_rounded, color: Palette.amber),
+              const SizedBox(width: 12),
+              const Expanded(
                 child: Text(
-                    'Включён VPN. Из-за него устройства в Wi-Fi могут не видеть друг друга: '
-                    'отключите его или разрешите в нём доступ к локальной сети.'),
+                    'Устройств не видно, а VPN включён. Если не подключается, '
+                    'разрешите в нём локальную сеть.'),
+              ),
+              IconButton(
+                tooltip: 'Скрыть',
+                icon: const Icon(Icons.close_rounded),
+                onPressed: onClose,
               ),
             ],
           ),

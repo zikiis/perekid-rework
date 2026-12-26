@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../core/engine.dart';
@@ -105,6 +106,13 @@ class _IncomingDialogState extends State<IncomingDialog> {
                         : 'хочет отправить вам файлы',
                     style: TextStyle(color: p.muted)),
                 const SizedBox(height: 10),
+                if (t.verified)
+                  const Text('✓ Привязанное устройство',
+                      style: TextStyle(color: Palette.green)),
+                if (t.warning != null)
+                  Text(t.warning!,
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(color: Palette.amber)),
                 Text('Тип: ${t.isText ? 'текст' : 'файлы'} · ${t.summary}',
                     textAlign: TextAlign.center),
                 const SizedBox(height: 12),
@@ -245,7 +253,10 @@ class PairingCard extends StatefulWidget {
     required this.mode,
     this.content,
     this.onConsumed,
+    this.qrSize = 230,
   });
+
+  final double qrSize;
 
   final AppController controller;
   final PairingMode mode;
@@ -339,7 +350,7 @@ class _PairingCardState extends State<PairingCard> {
           style: TextStyle(color: p.muted),
         ),
         const SizedBox(height: 14),
-        QrView(engine.qrLink(slot)),
+        QrView(engine.qrLink(slot), size: widget.qrSize),
         const SizedBox(height: 14),
         Text('6-ЗНАЧНЫЙ КОД',
             style: TextStyle(
@@ -405,4 +416,75 @@ Future<void> showShareCode(
       ),
     ),
   );
+}
+
+class AddressDialog extends StatefulWidget {
+  const AddressDialog({super.key});
+
+  @override
+  State<AddressDialog> createState() => _AddressDialogState();
+}
+
+class _AddressDialogState extends State<AddressDialog> {
+  final _text = TextEditingController();
+
+  @override
+  void dispose() {
+    _text.dispose();
+    super.dispose();
+  }
+
+  void _submit() => Navigator.of(context).pop(_text.text);
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+        title: const Text('Подключение по адресу'),
+        content: TextField(
+          controller: _text,
+          autofocus: true,
+          keyboardType: TextInputType.url,
+          onSubmitted: (_) => _submit(),
+          decoration: const InputDecoration(
+            hintText: '192.168.1.5:47817',
+            helperText: 'Адрес указан в настройках другого устройства',
+          ),
+        ),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.of(context).pop(),
+              child: const Text('Отмена')),
+          FilledButton(onPressed: _submit, child: const Text('Подключить')),
+        ],
+      );
+}
+
+/// Код сверки на стороне того, кто просит привязку.
+class LinkCodeDialog extends StatelessWidget {
+  const LinkCodeDialog(this.code, {super.key});
+  final ValueListenable<String?> code;
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+        title: const Text('Привязка'),
+        content: ValueListenableBuilder<String?>(
+          valueListenable: code,
+          builder: (context, value, _) => Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(value == null
+                  ? 'Подключаемся…'
+                  : 'Подтвердите на другом устройстве, если там тот же код:'),
+              const SizedBox(height: 12),
+              if (value != null)
+                Text(value,
+                    style: const TextStyle(
+                        fontSize: 32,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: 4)),
+              const SizedBox(height: 12),
+              const CircularProgressIndicator(),
+            ],
+          ),
+        ),
+      );
 }

@@ -5,6 +5,7 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 
 import '../core/engine.dart';
 import '../platform/bridge.dart';
+import 'contacts_view.dart';
 import 'dialogs.dart';
 import 'shell.dart';
 import 'theme.dart';
@@ -18,6 +19,14 @@ class SendDraft extends ChangeNotifier {
   final List<SourceFile> files = [];
   final TextEditingController text = TextEditingController();
   PeerTarget? target;
+
+  /// Получатель из избранного или Direct Share.
+  String? contactId;
+
+  void setContact(String? id) {
+    contactId = id;
+    notifyListeners();
+  }
 
   bool get hasContent =>
       textMode ? text.text.trim().isNotEmpty : files.isNotEmpty;
@@ -80,6 +89,8 @@ class AppController extends ChangeNotifier {
   Section section = Section.home;
   bool desktop = false;
   bool vpnActive = false;
+  bool vpnDismissed = false;
+  String _shareTargets = '';
   bool foreground = true;
   final List<Transfer> _incoming = [];
   bool _asking = false;
@@ -99,8 +110,134 @@ class AppController extends ChangeNotifier {
       if (section != Section.send) open(Section.send);
     };
     await refreshNetwork();
+    engine.contacts.addListener(_publishShareTargets);
+    _publishShareTargets();
     await engine.start();
     await _consumeLaunchData();
+  }
+
+  void _publishShareTargets() {
+    final targets = [
+      for (final contact in engine.contacts.favorites.take(4))
+        {'id': contact.id, 'name': contact.name}
+    ];
+    if ('$targets' == _shareTargets) return;
+    _shareTargets = '$targets';
+    unawaited(bridge.setShareTargets(targets));
+  }
+
+  void dismissVpn() {
+    vpnDismissed = true;
+    notifyListeners();
+  }
+
+  BuildContext? get _overlay => navigatorKey.currentState?.overlay?.context;
+
+  /// Показывает «подождите» на время работы и сообщает об ошибке.
+  Future<T?> _busy<T>(String message, Future<T> Function() work) async {
+    final navigator = navigatorKey.currentState;
+    if (navigator == null) return null;
+    final route = DialogRoute<void>(
+      context: navigator.overlay!.context,
+      barrierDismissible: false,
+      builder: (_) => BusyDialog(message),
+    );
+    unawaited(navigator.push(route));
+    String? error;
+    T? result;
+    try {
+      await engine.whenStarted.timeout(Timeouts.search);
+      result = await work();
+    } on ConnectException catch (e) {
+      error = e.message;
+    } catch (e) {
+      error = describeError(e);
+    } finally {
+      if (route.isActive) navigator.removeRoute(route);
+    }
+    if (error != null) toast(error);
+    return result;
+  }
+
+  Future<void> sendToContact(Contact contact) async {
+    final content = draft.toOutgoing();
+    if (content == null) {
+      draft.setContact(contact.id);
+      open(Section.send);
+      toast('Выберите, что отправить для «${contact.name}»');
+      return;
+    }
+    final target = engine.targetFor(contact);
+    final reachable = await _busy(
+        'Проверяем «${contact.name}»…', () => engine.isReachable(target));
+    final context = _overlay;
+    if (reachable == null || context == null || !context.mounted) return;
+    if (reachable) {
+      target.device = contact.device;
+      sendDraft(target);
+      return;
+    }
+    if (await confirm(
+        context,
+        '«${contact.name}» не в сети',
+        'Отправить, когда устройство появится? Приложение должно оставаться запущенным, получатель сможет принять или отклонить.',
+        'Отложить')) {
+      try {
+        await engine.enqueue(contact, content);
+        draft.clear();
+        draft.setContact(null);
+        toast('Добавлено в очередь');
+      } catch (_) {
+        toast('Не удалось сохранить файлы для отправки');
+      }
+    }
+  }
+
+  Future<void> connectByAddress() async {
+    var context = _overlay;
+    if (context == null) return;
+    final input = await showDialog<String>(
+        context: context, builder: (_) => const AddressDialog());
+    if (input == null) return;
+    final target =
+        await _busy('Подключаемся…', () => engine.probe(input));
+    context = _overlay;
+    if (target == null || context == null || !context.mounted) return;
+    if (await confirm(
+        context,
+        'Это «${target.device?.name}»?',
+        'Отпечаток: ${shortFingerprint(target.fingerprint)}\n\nСверьте его с настройками того устройства.',
+        'Совпадает')) {
+      draft.setTarget(target);
+      open(Section.send);
+    }
+  }
+
+  Future<void> linkDevice(Contact contact) async {
+    var context = _overlay;
+    final navigator = navigatorKey.currentState;
+    if (context == null || navigator == null) return;
+    final autoAccept = await showRisks(context, contact.name);
+    if (autoAccept == null || !navigator.mounted) return;
+    final code = ValueNotifier<String?>(null);
+    final route = DialogRoute<void>(
+      context: navigator.overlay!.context,
+      barrierDismissible: false,
+      builder: (_) => LinkCodeDialog(code),
+    );
+    unawaited(navigator.push(route));
+    String? error;
+    try {
+      await engine.link(engine.targetFor(contact),
+          autoAccept: autoAccept, onCode: (value) => code.value = value);
+    } on ConnectException catch (e) {
+      error = e.message;
+    } catch (e) {
+      error = describeError(e);
+    } finally {
+      if (route.isActive) navigator.removeRoute(route);
+    }
+    toast(error ?? 'Устройства привязаны');
   }
 
   Future<void> refreshNetwork() async {
@@ -148,6 +285,11 @@ class AppController extends ChangeNotifier {
         showTransfer(transfer);
       case PeerPairedEvent(:final device):
         toast('${device.name} подключился — ждём файлы');
+      case LinkRequestEvent(:final request):
+        final context = _overlay;
+        if (context != null) showLinkRequest(context, this, request);
+      case AutoAcceptedEvent(:final transfer):
+        toast('Принимаем от ${transfer.peer.name}: ${transfer.summary}');
     }
   }
 
@@ -245,6 +387,7 @@ class AppController extends ChangeNotifier {
     }
     final transfer = engine.send(target, content);
     draft.setTarget(null);
+    draft.setContact(null);
     void clearWhenDone() {
       if (!transfer.status.isFinished) return;
       transfer.removeListener(clearWhenDone);
@@ -267,6 +410,10 @@ class AppController extends ChangeNotifier {
   Future<void> _consumeLaunchData() async {
     final data = await bridge.takeLaunchData();
     if (data == null) return;
+    if (data.target != null) {
+      // Только выбираем получателя: отправляет пользователь сам.
+      draft.setContact(data.target);
+    }
     if (data.link != null) {
       await connect(link: data.link);
     } else if (data.files.isNotEmpty) {
@@ -274,6 +421,8 @@ class AppController extends ChangeNotifier {
       open(Section.send);
     } else if (data.text != null) {
       draft.setText(data.text!);
+      open(Section.send);
+    } else if (data.target != null) {
       open(Section.send);
     }
   }

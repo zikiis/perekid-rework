@@ -169,7 +169,39 @@ class TransferView extends StatelessWidget {
     final received = t.status == TransferStatus.done &&
         t.direction == TransferDirection.receive;
     final location = received && !t.isText ? t.items.first.location : null;
+    final content = c.engine.failedContent(t);
+    final target = c.engine.failedTarget(t);
     return [
+      if (c.engine.canRetry(t) && content != null && target != null) ...[
+        FilledButton.icon(
+          icon: const Icon(Icons.refresh_rounded),
+          label: const Text('Повторить'),
+          onPressed: () {
+            Navigator.of(context).pop();
+            c.showTransfer(c.engine.retry(t));
+          },
+        ),
+        const SizedBox(height: 8),
+        OutlinedButton.icon(
+          icon: const Icon(Icons.schedule_send_rounded),
+          label: const Text('Отправить, когда появится в сети'),
+          onPressed: () async {
+            final contact = c.engine.remember(target);
+            if (contact == null) {
+              c.toast('Это устройство нельзя добавить в очередь');
+              return;
+            }
+            Navigator.of(context).pop();
+            try {
+              await c.engine.enqueue(contact, content);
+              c.toast('Добавлено в очередь');
+            } catch (_) {
+              c.toast('Не удалось сохранить файлы для отправки');
+            }
+          },
+        ),
+        const SizedBox(height: 8),
+      ],
       if (received && t.isText && t.text != null) ...[
         FilledButton.icon(
           icon: const Icon(Icons.copy_rounded),

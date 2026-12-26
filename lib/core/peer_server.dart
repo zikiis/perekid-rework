@@ -39,6 +39,7 @@ class PeerServer {
   Future<void> _handle(HttpRequest request) async {
     final response = request.response;
     try {
+      engine.sawNetwork();
       final path = request.uri.pathSegments;
       final method = request.method;
       if (path.length >= 2 && path[0] == 'v1') {
@@ -50,6 +51,9 @@ class PeerServer {
         }
         if (path[1] == 'offer' && method == 'POST') {
           return await _offer(request);
+        }
+        if (path[1] == 'link' && path.length == 3 && method == 'POST') {
+          return await _link(request, path[2]);
         }
         if (path[1] == 't' && path.length >= 4) {
           return await _transfer(request, path);
@@ -84,6 +88,24 @@ class PeerServer {
       }
     }
     return jsonDecode(utf8.decode(builder.takeBytes())) as Map<String, dynamic>;
+  }
+
+  Future<void> _link(HttpRequest request, String step) async {
+    final body = await _readJson(request);
+    final response = request.response;
+    switch (step) {
+      case 'begin':
+        final reply = engine.linkBegin(
+            body, request.connectionInfo?.remoteAddress.address ?? '');
+        return _send(response, reply == null ? 429 : 200, reply ?? {});
+      case 'finish':
+        final accepted = await engine.linkFinish(body);
+        return _send(response, 200, {'accepted': accepted});
+      case 'revoke':
+        return _send(response, engine.linkRevoked(body) ? 200 : 403, {});
+      default:
+        return _send(response, 404, {});
+    }
   }
 
   Future<void> _pair(HttpRequest request) async {
@@ -149,15 +171,20 @@ class PeerServer {
     _tickets.removeWhere((_, until) => until.isBefore(DateTime.now()));
     _tickets.remove(body['ticket']);
     final transfer = engine.hostIncoming(
-        id, token, DeviceInfo.fromJson(body['device']), files, isText);
+        id, token, DeviceInfo.fromJson(body['device']), files, isText,
+        rawFiles: body['files'] as List,
+        proof: body['proof'] is String ? body['proof'] as String : null);
+    var timedOut = false;
     final accepted = await transfer.decision.future.timeout(
-      const Duration(minutes: 2),
+      engine.decisionTimeout,
       onTimeout: () {
+        timedOut = true;
         engine.reject(transfer);
         return false;
       },
     );
-    await _send(request.response, 200, {'accepted': accepted});
+    await _send(request.response, 200,
+        {'accepted': accepted, if (timedOut) 'reason': 'timeout'});
   }
 
   Future<void> _transfer(HttpRequest request, List<String> path) async {
@@ -217,8 +244,8 @@ class PeerServer {
       return _send(request.response, 400, {'error': 'size'});
     }
     try {
-      await engine.receiveItem(
-          transfer, index, guardStream(request, transfer.cancelToken));
+      await engine.receiveItem(transfer, index,
+          guardStream(request.timeout(Timeouts.stall), transfer.cancelToken));
       if (transfer.received.length == transfer.items.length) {
         transfer.setStatus(TransferStatus.done);
       }

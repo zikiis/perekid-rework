@@ -2,7 +2,7 @@
 [Setup]
 AppId={{8C1F4E5B-6B0E-4C55-9E2F-5B7D0A3E9C41}
 AppName=Pereкид
-AppVersion=1.0.0
+AppVersion=1.1.0
 AppPublisher=Pereкид
 DefaultDirName={autopf}\Perekid
 DefaultGroupName=Pereкид

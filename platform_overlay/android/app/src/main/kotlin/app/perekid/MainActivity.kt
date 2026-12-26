@@ -3,9 +3,13 @@ package app.perekid
 import android.Manifest
 import android.app.Activity
 import android.app.DownloadManager
+import android.app.Notification
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ShortcutInfo
+import android.content.pm.ShortcutManager
+import android.graphics.drawable.Icon
 import android.content.pm.PackageManager
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
@@ -42,6 +46,7 @@ class MainActivity : FlutterActivity() {
     private val writers = HashMap<Int, Pair<Uri, OutputStream>>()
     private var nextHandle = 1
     private var multicast: WifiManager.MulticastLock? = null
+    private var busy = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -91,8 +96,10 @@ class MainActivity : FlutterActivity() {
                 // Только content://, чтобы чужое приложение не подсунуло наши внутренние файлы.
                 val files = uris.filter { it.scheme == "content" }.mapNotNull { describe(it) }
                 val text = intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString()
-                if (files.isNotEmpty()) launchData = mapOf("files" to files)
-                else if (text != null) launchData = mapOf("text" to text)
+                // Заполнено, если устройство выбрали прямо в меню «Поделиться».
+                val target = intent.getStringExtra(Intent.EXTRA_SHORTCUT_ID)
+                if (files.isNotEmpty()) launchData = mapOf("files" to files, "target" to target)
+                else if (text != null) launchData = mapOf("text" to text, "target" to target)
             }
         }
     }
@@ -190,6 +197,20 @@ class MainActivity : FlutterActivity() {
             }
             "setBusy" -> {
                 setBusy(call.argument<Boolean>("busy") == true, call.argument<String>("text"))
+                result.success(null)
+            }
+            "progress" -> {
+                showProgress(call.argument<String>("text")!!, call.argument<Int>("percent")!!)
+                result.success(null)
+            }
+            "notificationsEnabled" -> result.success(Notifications.manager(this).areNotificationsEnabled())
+            "openNotificationSettings" -> {
+                startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                    .putExtra(Settings.EXTRA_APP_PACKAGE, packageName))
+                result.success(null)
+            }
+            "setShareTargets" -> {
+                setShareTargets(call.argument<List<Map<String, String>>>("targets")!!)
                 result.success(null)
             }
             else -> result.notImplemented()
@@ -299,7 +320,38 @@ class MainActivity : FlutterActivity() {
         return vpn
     }
 
+    private fun showProgress(text: String, percent: Int) {
+        if (!busy) return
+        val notification = Notification.Builder(this, Notifications.PROGRESS)
+            .setSmallIcon(R.drawable.ic_stat)
+            .setContentTitle("$percent%")
+            .setContentText(text)
+            .setProgress(100, percent, false)
+            .setOnlyAlertOnce(true)
+            .setOngoing(true)
+            .build()
+        Notifications.manager(this).notify(1, notification)
+    }
+
+    private fun setShareTargets(targets: List<Map<String, String>>) {
+        try {
+            val manager = getSystemService(ShortcutManager::class.java)
+            manager.dynamicShortcuts = targets.take(4).map { target ->
+                ShortcutInfo.Builder(this, target["id"]!!)
+                    .setShortLabel(target["name"]!!)
+                    .setLongLived(true)
+                    .setCategories(setOf("app.perekid.category.SHARE_TARGET"))
+                    .setIcon(Icon.createWithResource(this, R.mipmap.ic_launcher))
+                    .setIntent(Intent(this, MainActivity::class.java).setAction(Intent.ACTION_VIEW))
+                    .build()
+            }
+        } catch (e: Exception) {
+            // Оболочка не поддерживает ярлыки — останется обычное «Поделиться».
+        }
+    }
+
     private fun setBusy(busy: Boolean, text: String?) {
+        this.busy = busy
         val service = Intent(this, TransferService::class.java).putExtra("text", text)
         try {
             if (busy) {

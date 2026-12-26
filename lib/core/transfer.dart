@@ -27,6 +27,10 @@ class Transfer extends ChangeNotifier {
   final bool isText;
 
   TransferStatus status;
+
+  /// Отправитель доказал, что это привязанное устройство.
+  bool verified = false;
+  String? warning;
   String? text;
   String? error;
 

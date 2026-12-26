@@ -2,7 +2,9 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 
+import '../core/engine.dart';
 import 'app.dart';
+import 'contacts_view.dart';
 import 'dialogs.dart';
 import 'history_view.dart';
 import 'theme.dart';
@@ -63,6 +65,12 @@ class SettingsView extends StatelessWidget {
                   ],
                 ),
               )),
+              if (engine.contacts.all.isNotEmpty) ...[
+                const SectionTitle('Мои устройства'),
+                for (final contact in engine.contacts.all)
+                  ContactTile(c, contact),
+              ],
+              if (Platform.isAndroid) card(_NotificationsTile(c)),
               card(Platform.isWindows
                   ? ListTile(
                       leading: const Icon(Icons.folder_rounded),
@@ -91,7 +99,8 @@ class SettingsView extends StatelessWidget {
                 title: const Text('Сеть'),
                 subtitle: Text(engine.addresses.isEmpty
                     ? 'Нет подключения'
-                    : '${engine.addresses.join(', ')} · порт ${engine.port}'),
+                    : '${engine.addresses.map((a) => '$a:${engine.port}').join(', ')}\n'
+                        'Отпечаток ${shortFingerprint(engine.identity?.fingerprint ?? '')}'),
               )),
               card(ListTile(
                 leading: const Icon(Icons.delete_outline_rounded,
@@ -101,12 +110,57 @@ class SettingsView extends StatelessWidget {
                 onTap: () => clearHistory(context, c),
               )),
               Text(
-                'Pereкид 1.0.0 · передача по локальной сети с шифрованием TLS',
+                'Pereкид 1.1.0 · передача по локальной сети с шифрованием TLS',
                 textAlign: TextAlign.center,
                 style: TextStyle(color: p.muted, fontSize: 12),
               ),
             ],
           );
         },
+      );
+}
+
+class _NotificationsTile extends StatefulWidget {
+  const _NotificationsTile(this.c);
+  final AppController c;
+
+  @override
+  State<_NotificationsTile> createState() => _NotificationsTileState();
+}
+
+class _NotificationsTileState extends State<_NotificationsTile>
+    with WidgetsBindingObserver {
+  bool? _enabled;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _check();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _check();
+  }
+
+  Future<void> _check() async {
+    final value = await widget.c.bridge.notificationsEnabled();
+    if (mounted) setState(() => _enabled = value);
+  }
+
+  @override
+  Widget build(BuildContext context) => ListTile(
+        leading: const Icon(Icons.notifications_rounded),
+        title: const Text('Уведомления'),
+        subtitle: Text(_enabled == false ? 'Выключены' : 'Включены'),
+        trailing: const Icon(Icons.open_in_new_rounded),
+        onTap: widget.c.bridge.openNotificationSettings,
       );
 }

@@ -21,6 +21,7 @@ class HistoryEntry {
     required this.isText,
     this.text,
     this.error,
+    this.peerId = '',
   });
 
   factory HistoryEntry.of(Transfer transfer, String selfName) {
@@ -38,6 +39,7 @@ class HistoryEntry {
       isText: transfer.isText,
       text: transfer.text,
       error: transfer.error,
+      peerId: transfer.peer.id,
     );
   }
 
@@ -57,6 +59,7 @@ class HistoryEntry {
         isText: json['isText'] == true,
         text: json['text'] as String?,
         error: json['error'] as String?,
+        peerId: (json['peer'] as String?) ?? '',
       );
 
   final String id;
@@ -71,6 +74,9 @@ class HistoryEntry {
   final bool isText;
   final String? text;
   final String? error;
+
+  /// Id другого устройства.
+  final String peerId;
 
   /// «Доставлено с Galaxy S26 Ultra на Windows PC»
   String get statusLine {
@@ -96,6 +102,7 @@ class HistoryEntry {
         'isText': isText,
         if (text != null) 'text': text,
         if (error != null) 'error': error,
+        'peer': peerId,
       };
 }
 

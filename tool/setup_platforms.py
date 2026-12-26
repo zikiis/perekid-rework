@@ -152,7 +152,7 @@ def main():
             shutil.copytree(ROOT / "platform_overlay" / name, target, dirs_exist_ok=True)
             {"android": setup_android, "windows": setup_windows,
              "ios": setup_ios}[name](target)
-            print(f"done: {name}/")
+            print(f"Done: {name}/")
 
 
 if __name__ == "__main__":

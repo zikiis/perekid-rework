@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import '../core/engine.dart';
 import '../core/util.dart';
 import 'app.dart';
+import 'contacts_view.dart';
 import 'dialogs.dart';
 import 'theme.dart';
 import 'widgets.dart';
@@ -213,11 +214,31 @@ class SendView extends StatelessWidget {
   Widget _recipients(BuildContext context) {
     final p = context.palette;
     final target = c.draft.target;
-    final peers = c.engine.peers;
+    final favorites = c.engine.contacts.favorites;
+    final peers = [
+      for (final peer in c.engine.peers)
+        if (!favorites.any((f) => f.fingerprint == peer.target.fingerprint))
+          peer
+    ];
+    final chosen = c.draft.contactId == null
+        ? null
+        : c.engine.contacts.byId(c.draft.contactId!);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         const SectionTitle('Кому отправить'),
+        if (chosen != null)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 10),
+            child: FilledButton.icon(
+              icon: const Icon(Icons.send_rounded),
+              label: Text('Отправить: ${chosen.name}',
+                  overflow: TextOverflow.ellipsis),
+              onPressed: () => c.sendToContact(chosen),
+            ),
+          ),
+        for (final contact in favorites)
+          ContactTile(c, contact, onTap: () => c.sendToContact(contact)),
         if (target != null)
           Padding(
             padding: const EdgeInsets.only(bottom: 10),
@@ -288,6 +309,12 @@ class SendView extends StatelessWidget {
                           style:
                               const TextStyle(fontWeight: FontWeight.w700)),
                     ),
+                    IconButton(
+                      tooltip: 'В избранное',
+                      icon: const Icon(Icons.star_border_rounded),
+                      onPressed: () =>
+                          c.engine.remember(peer.target, favorite: true),
+                    ),
                     const Icon(Icons.send_rounded, size: 20),
                   ],
                 ),
@@ -302,6 +329,12 @@ class SendView extends StatelessWidget {
           ),
           const SizedBox(height: 8),
         ],
+        OutlinedButton.icon(
+          icon: const Icon(Icons.lan_rounded),
+          label: const Text('По IP-адресу'),
+          onPressed: c.connectByAddress,
+        ),
+        const SizedBox(height: 8),
         OutlinedButton.icon(
           icon: const Icon(Icons.dialpad_rounded),
           label: const Text('Ввести код получателя'),
@@ -323,6 +356,8 @@ class SendView extends StatelessWidget {
             }
           },
         ),
+        const SizedBox(height: 8),
+        OutboxList(c),
       ],
     );
   }

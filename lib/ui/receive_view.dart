@@ -14,8 +14,13 @@ class ReceiveView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // На невысоких экранах уменьшаем QR, чтобы низ не уезжал за край.
+    final qr =
+        (MediaQuery.sizeOf(context).height * 0.22).clamp(150.0, 230.0);
     final code = Panel(
-      child: PairingCard(controller: c, mode: PairingMode.receive),
+      padding: const EdgeInsets.all(14),
+      child: PairingCard(
+          controller: c, mode: PairingMode.receive, qrSize: qr),
     );
     final other = Panel(
       child: Column(
@@ -41,7 +46,9 @@ class ReceiveView extends StatelessWidget {
     );
     return LayoutBuilder(
       builder: (context, constraints) => SingleChildScrollView(
-        padding: EdgeInsets.all(c.desktop ? 28 : 16),
+        padding: c.desktop
+            ? const EdgeInsets.all(28)
+            : const EdgeInsets.fromLTRB(16, 12, 16, 48),
         child: constraints.maxWidth > 700
             ? Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
