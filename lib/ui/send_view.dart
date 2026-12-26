@@ -250,7 +250,14 @@ class SendView extends StatelessWidget {
               ),
             ),
           ),
-        if (peers.isEmpty)
+        if (Platform.isIOS)
+          Panel(
+            child: Text(
+                'На iPhone подключайтесь по QR или 6-значному коду.',
+                textAlign: TextAlign.center,
+                style: TextStyle(color: p.muted)),
+          )
+        else if (peers.isEmpty)
           Panel(
             child: Column(
               children: [
@@ -287,7 +294,7 @@ class SendView extends StatelessWidget {
               ),
             ),
         const SizedBox(height: 10),
-        if (Platform.isAndroid) ...[
+        if (Platform.isAndroid || Platform.isIOS) ...[
           OutlinedButton.icon(
             icon: const Icon(Icons.qr_code_scanner_rounded),
             label: const Text('Сканировать QR'),

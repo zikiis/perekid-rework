@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 
 import 'app.dart';
@@ -35,6 +37,8 @@ class Shell extends StatefulWidget {
 }
 
 class _ShellState extends State<Shell> with WidgetsBindingObserver {
+  bool _wasPaused = false;
+
   @override
   void initState() {
     super.initState();
@@ -50,7 +54,10 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     widget.controller.foreground = state == AppLifecycleState.resumed;
+    if (state == AppLifecycleState.paused) _wasPaused = true;
     if (state == AppLifecycleState.resumed) {
+      if (_wasPaused && Platform.isIOS) widget.controller.engine.restartServer();
+      _wasPaused = false;
       widget.controller.refreshNetwork();
     }
   }

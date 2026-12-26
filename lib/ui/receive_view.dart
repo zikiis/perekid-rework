@@ -28,7 +28,7 @@ class ReceiveView extends StatelessWidget {
               style: TextStyle(color: context.palette.muted)),
           const SizedBox(height: 12),
           CodeField(onSubmit: (value) => c.connect(code: value)),
-          if (Platform.isAndroid) ...[
+          if (Platform.isAndroid || Platform.isIOS) ...[
             const SizedBox(height: 10),
             OutlinedButton.icon(
               icon: const Icon(Icons.qr_code_scanner_rounded),

@@ -373,4 +373,4 @@ IconData fileIcon(String name) {
 }
 
 IconData deviceIcon(String os) =>
-    os == 'android' ? Icons.smartphone_rounded : Icons.laptop_windows_rounded;
+    os == 'windows' ? Icons.laptop_windows_rounded : Icons.smartphone_rounded;

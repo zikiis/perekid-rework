@@ -34,7 +34,7 @@ class SettingsView extends StatelessWidget {
                 trailing: const Icon(Icons.edit_rounded),
                 onTap: () => renameDevice(context, c),
               )),
-              card(SwitchListTile(
+              if (!Platform.isIOS) card(SwitchListTile(
                 secondary: const Icon(Icons.visibility_rounded),
                 title: const Text('Видно в сети'),
                 subtitle: const Text(
@@ -80,7 +80,9 @@ class SettingsView extends StatelessWidget {
                   : ListTile(
                       leading: const Icon(Icons.folder_rounded),
                       title: const Text('Полученные файлы'),
-                      subtitle: const Text('Загрузки/Pereкид'),
+                      subtitle: Text(Platform.isIOS
+                          ? 'Файлы → На iPhone → Pereкид'
+                          : 'Загрузки/Pereкид'),
                       trailing: const Icon(Icons.open_in_new_rounded),
                       onTap: c.bridge.openDownloads,
                     )),

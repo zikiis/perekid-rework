@@ -59,9 +59,9 @@ class NativeBridge implements Notifier {
     final info = await _invoke<Map<Object?, Object?>>('deviceInfo') ?? {};
     final temp = Directory.systemTemp.path;
     return DeviceDetails(
-      Platform.isAndroid
-          ? (info['name'] as String? ?? 'Телефон')
-          : Platform.localHostname,
+      Platform.isWindows
+          ? Platform.localHostname
+          : (info['name'] as String? ?? 'Телефон'),
       info['dataDir'] as String? ?? joinPath(temp, 'Perekid'),
       info['downloads'] as String? ?? temp,
     );

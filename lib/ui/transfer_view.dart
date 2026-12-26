@@ -194,7 +194,11 @@ class TransferView extends StatelessWidget {
         const SizedBox(height: 8),
         OutlinedButton.icon(
           icon: const Icon(Icons.folder_open_rounded),
-          label: Text(Platform.isWindows ? 'Показать в папке' : 'Загрузки'),
+          label: Text(Platform.isWindows
+              ? 'Показать в папке'
+              : Platform.isIOS
+                  ? 'Открыть «Файлы»'
+                  : 'Загрузки'),
           onPressed: () => Platform.isWindows
               ? c.bridge.reveal(location)
               : c.bridge.openDownloads(),

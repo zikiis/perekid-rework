@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""Создаёт папки android/ и windows/ из шаблона Flutter и накладывает код Pereкид.
+"""Создаёт папки android/, windows/ и ios/ из шаблона Flutter и накладывает код Pereкид.
 
-Запуск: python tool/setup_platforms.py android|windows [ещё платформа]
+Запуск: python tool/setup_platforms.py android|windows|ios [ещё платформы]
 """
+import plistlib
 import re
 import shutil
 import subprocess
@@ -86,9 +87,54 @@ def setup_windows(target):
   }''')
 
 
+def setup_ios(target):
+    runner = target / "Runner"
+    # Делегат сцены объявлен в AppDelegate.swift.
+    scene = runner / "SceneDelegate.swift"
+    if scene.exists():
+        scene.write_text("// См. PerekidSceneDelegate в AppDelegate.swift\n", encoding="utf-8")
+    for image in (runner / "Assets.xcassets" / "AppIcon.appiconset").glob("*.png"):
+        if image.name != "icon-1024.png":
+            image.unlink()
+
+    path = runner / "Info.plist"
+    with path.open("rb") as file:
+        info = plistlib.load(file)
+    info.update({
+        "CFBundleDisplayName": "Pereкид",
+        "NSLocalNetworkUsageDescription":
+            "Нужно, чтобы передавать файлы на ваши устройства в той же сети.",
+        "NSCameraUsageDescription": "Нужно, чтобы сканировать QR-код.",
+        "UIFileSharingEnabled": True,
+        "LSSupportsOpeningDocumentsInPlace": True,
+        "FlutterDeepLinkingEnabled": False,
+        "CFBundleURLTypes": [{"CFBundleURLName": "app.perekid",
+                              "CFBundleURLSchemes": ["perekid"]}],
+        "UIApplicationSceneManifest": {
+            "UIApplicationSupportsMultipleScenes": False,
+            "UISceneConfigurations": {"UIWindowSceneSessionRoleApplication": [{
+                "UISceneClassName": "UIWindowScene",
+                "UISceneDelegateClassName": "$(PRODUCT_MODULE_NAME).PerekidSceneDelegate",
+                "UISceneConfigurationName": "flutter",
+                "UISceneStoryboardFile": "Main",
+            }]},
+        },
+    })
+    with path.open("wb") as file:
+        plistlib.dump(info, file)
+
+    project = target / "Runner.xcodeproj" / "project.pbxproj"
+    text = project.read_text(encoding="utf-8")
+    text, count = re.subn(r"IPHONEOS_DEPLOYMENT_TARGET = [\d.]+;",
+                          "IPHONEOS_DEPLOYMENT_TARGET = 14.0;", text)
+    if count == 0:
+        sys.exit("Шаблон Flutter изменился: нет IPHONEOS_DEPLOYMENT_TARGET")
+    project.write_text(text, encoding="utf-8")
+
+
 def main():
     platforms = sys.argv[1:]
-    if not platforms or any(p not in ("android", "windows") for p in platforms):
+    if not platforms or any(p not in ("android", "windows", "ios") for p in platforms):
         sys.exit(__doc__)
     flutter = shutil.which("flutter")
     if flutter is None:
@@ -104,7 +150,8 @@ def main():
             shutil.rmtree(target, ignore_errors=True)
             shutil.copytree(project / name, target)
             shutil.copytree(ROOT / "platform_overlay" / name, target, dirs_exist_ok=True)
-            {"android": setup_android, "windows": setup_windows}[name](target)
+            {"android": setup_android, "windows": setup_windows,
+             "ios": setup_ios}[name](target)
             print(f"Готово: {name}/")
 
 

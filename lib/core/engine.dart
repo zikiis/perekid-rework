@@ -164,6 +164,19 @@ class Engine extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// iOS может закрыть слушающий сокет, пока приложение спит.
+  Future<void> restartServer() async {
+    final old = _server;
+    if (old == null || active.isNotEmpty) return;
+    final port = old.port;
+    await old.stop();
+    final next = PeerServer(this);
+    await next.start(port, identity!.serverContext());
+    _server = next;
+    addresses = await localAddresses();
+    notifyListeners();
+  }
+
   Future<void> stop() async {
     _timer?.cancel();
     _discovery?.stop();

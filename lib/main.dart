@@ -12,7 +12,9 @@ Future<void> main() async {
   final info = await bridge.deviceInfo();
   final engine = Engine(
     dataDirectory: info.dataDirectory,
-    os: Platform.isAndroid ? 'android' : 'windows',
+    os: Platform.operatingSystem,
+    // iOS без особого разрешения Apple не даёт искать устройства рассылкой.
+    discoveryEnabled: !Platform.isIOS,
     defaultName: info.name,
     defaultDownloads: info.downloads,
     notifier: bridge,
