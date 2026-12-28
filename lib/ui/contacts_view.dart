@@ -374,7 +374,13 @@ class FavoritesSection extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final favorites = c.engine.contacts.favorites;
+    // Привязанные устройства всегда и так избранные — у них своя секция
+    // ниже, здесь их не повторяем, чтобы одна и та же карточка не была видна
+    // дважды.
+    final favorites = [
+      for (final contact in c.engine.contacts.favorites)
+        if (!contact.linked) contact
+    ];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [

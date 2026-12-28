@@ -279,9 +279,17 @@ class MainActivity : FlutterActivity() {
 
     private fun open(location: String): Boolean = try {
         val uri = Uri.parse(location)
-        startActivity(Intent(Intent.ACTION_VIEW)
-            .setDataAndType(uri, contentResolver.getType(uri) ?: "*/*")
-            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
+        if (uri.scheme == "http" || uri.scheme == "https") {
+            // Веб-ссылка (страница релиза, .apk для скачивания): открываем как
+            // обычную ссылку, без явного MIME-типа — иначе браузер может не
+            // подойти под фильтр intent'а.
+            startActivity(Intent(Intent.ACTION_VIEW, uri)
+                .addCategory(Intent.CATEGORY_BROWSABLE))
+        } else {
+            startActivity(Intent(Intent.ACTION_VIEW)
+                .setDataAndType(uri, contentResolver.getType(uri) ?: "*/*")
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
+        }
         true
     } catch (e: Exception) {
         false

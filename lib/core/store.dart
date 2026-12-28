@@ -171,6 +171,10 @@ class Settings {
   /// aurora, ocean, sunset, graphite или photo:путь.
   String background = 'aurora';
 
+  /// Версию, которую пользователь пропустил в диалоге обновления, больше не
+  /// предлагаем, пока не выйдет ещё более новая.
+  String skippedVersion = '';
+
   static Future<Settings> load(String directory, String defaultName) async {
     final file = File(joinPath(directory, 'settings.json'));
     Map<String, dynamic> json = {};
@@ -187,7 +191,8 @@ class Settings {
       ..downloadDirectory = (json['downloads'] as String?) ?? ''
       ..visible = json['visible'] != false
       ..theme = (json['theme'] as String?) ?? 'dark'
-      ..background = (json['background'] as String?) ?? 'aurora';
+      ..background = (json['background'] as String?) ?? 'aurora'
+      ..skippedVersion = (json['skippedVersion'] as String?) ?? '';
     await settings.save();
     return settings;
   }
@@ -201,5 +206,6 @@ class Settings {
         'visible': visible,
         'theme': theme,
         'background': background,
+        'skippedVersion': skippedVersion,
       }));
 }

@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 
 import '../core/engine.dart';
+import '../core/update_check.dart';
 import '../core/util.dart';
 import '../platform/bridge.dart';
 import 'background.dart';
@@ -117,6 +118,29 @@ class AppController extends ChangeNotifier {
     _publishShareTargets();
     await engine.start();
     await _consumeLaunchData();
+    unawaited(_checkUpdate());
+  }
+
+  /// Тихо спрашивает GitHub Releases при входе. Офлайн или таймаут — просто
+  /// ничего не показываем, никаких ошибок пользователю.
+  Future<void> _checkUpdate() async {
+    await Future<void>.delayed(const Duration(seconds: 2));
+    final info = await checkForUpdate();
+    if (info == null || info.version == engine.settings.skippedVersion) return;
+    final context = _overlay;
+    if (context == null || !context.mounted) return;
+    final action = await showUpdateDialog(context, info);
+    switch (action) {
+      case UpdateAction.skip:
+        engine.settings.skippedVersion = info.version;
+        await engine.settings.save();
+      case UpdateAction.openGithub:
+        await bridge.open(info.htmlUrl);
+      case UpdateAction.downloadApk:
+        if (info.apkUrl != null) await bridge.open(info.apkUrl!);
+      case null:
+        break;
+    }
   }
 
   void _publishShareTargets() {

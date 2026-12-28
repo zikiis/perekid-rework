@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 
 import '../core/engine.dart';
+import '../core/update_check.dart';
 import 'app.dart';
 import 'background.dart';
 import 'contacts_view.dart';
@@ -140,7 +141,7 @@ class SettingsView extends StatelessWidget {
                 onTap: () => clearHistory(context, c),
               )),
               Text(
-                'Pereкид 1.1.0 · передача по локальной сети с шифрованием TLS',
+                'Pereкид $appVersion · передача по локальной сети с шифрованием TLS',
                 textAlign: TextAlign.center,
                 style: TextStyle(color: p.muted, fontSize: 12),
               ),

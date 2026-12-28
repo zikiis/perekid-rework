@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../core/engine.dart';
+import '../core/update_check.dart';
 import '../core/util.dart';
 import 'app.dart';
 import 'theme.dart';
@@ -197,6 +198,55 @@ Future<bool> confirm(
   );
   return result ?? false;
 }
+
+/// Что выбрал пользователь в диалоге обновления. null — просто закрыл.
+enum UpdateAction { openGithub, downloadApk, skip }
+
+/// «Обнаружено новое обновление»: версия, заметки релиза и три действия.
+Future<UpdateAction?> showUpdateDialog(BuildContext context, UpdateInfo info) =>
+    showDialog<UpdateAction>(
+      context: context,
+      builder: (dialog) => AlertDialog(
+        title: Text('Доступна версия ${info.version}'),
+        content: SizedBox(
+          width: 420,
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('У вас установлена $appVersion.'),
+                if (info.notes.trim().isNotEmpty) ...[
+                  const SizedBox(height: 10),
+                  Text(
+                    info.notes.trim(),
+                    maxLines: 8,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(color: context.palette.muted, fontSize: 13),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialog).pop(UpdateAction.skip),
+            child: const Text('Пропустить версию'),
+          ),
+          OutlinedButton(
+            onPressed: () => Navigator.of(dialog).pop(UpdateAction.openGithub),
+            child: const Text('Открыть на GitHub'),
+          ),
+          if (info.apkUrl != null)
+            FilledButton(
+              onPressed: () =>
+                  Navigator.of(dialog).pop(UpdateAction.downloadApk),
+              child: const Text('Скачать APK'),
+            ),
+        ],
+      ),
+    );
 
 class RenameDialog extends StatefulWidget {
   const RenameDialog(this.initial, {super.key});

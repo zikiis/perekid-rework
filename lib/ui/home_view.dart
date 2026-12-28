@@ -39,11 +39,6 @@ class HomeView extends StatelessWidget {
           padding: EdgeInsets.all(wide ? 28 : 16),
           children: [
             if (!wide) _Header(c),
-            if (c.vpnActive &&
-                !c.vpnDismissed &&
-                c.engine.searchSettled &&
-                !c.engine.lanAlive)
-              _VpnWarning(c.dismissVpn),
             const SizedBox(height: 14),
             if (wide)
               Row(children: [
@@ -162,36 +157,6 @@ class _Header extends StatelessWidget {
       ),
     );
   }
-}
-
-class _VpnWarning extends StatelessWidget {
-  const _VpnWarning(this.onClose);
-  final VoidCallback onClose;
-
-  @override
-  Widget build(BuildContext context) => Padding(
-        padding: const EdgeInsets.only(top: 12),
-        child: Panel(
-          borderColor: Palette.amber,
-          padding: const EdgeInsets.fromLTRB(14, 8, 4, 8),
-          child: Row(
-            children: [
-              const Icon(Icons.vpn_key_rounded, color: Palette.amber),
-              const SizedBox(width: 12),
-              const Expanded(
-                child: Text(
-                    'Устройств не видно, а VPN включён. Если не подключается, '
-                    'разрешите в нём локальную сеть.'),
-              ),
-              IconButton(
-                tooltip: 'Скрыть',
-                icon: const Icon(Icons.close_rounded),
-                onPressed: onClose,
-              ),
-            ],
-          ),
-        ),
-      );
 }
 
 class _ActionCard extends StatelessWidget {
