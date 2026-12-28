@@ -15,7 +15,7 @@ import 'shell.dart';
 import 'theme.dart';
 import 'transfer_view.dart';
 
-enum Section { home, send, receive, history, settings }
+enum Section { home, send, receive, favorites, history, settings }
 
 /// Что пользователь собрался отправить. Живёт, пока открыто приложение.
 class SendDraft extends ChangeNotifier {

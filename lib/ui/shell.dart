@@ -19,6 +19,7 @@ const Map<Section, (String, IconData)> sections = {
   Section.home: ('Главная', Icons.home_rounded),
   Section.send: ('Отправить', Icons.upload_rounded),
   Section.receive: ('Получить', Icons.download_rounded),
+  Section.favorites: ('Избранное', Icons.star_rounded),
   Section.history: ('История', Icons.history_rounded),
   Section.settings: ('Настройки', Icons.settings_rounded),
 };
@@ -27,6 +28,7 @@ Widget sectionView(AppController c, Section section) => switch (section) {
       Section.home => HomeView(c),
       Section.send => SendView(c),
       Section.receive => ReceiveView(c),
+      Section.favorites => FavoritesView(c),
       Section.history => HistoryView(c),
       Section.settings => SettingsView(c),
     };
@@ -228,79 +230,23 @@ class AppDrawer extends StatelessWidget {
       );
 }
 
-void openFavorites(AppController c) {
-  c.navigatorKey.currentState
-      ?.push(MaterialPageRoute<void>(builder: (_) => FavoritesPage(c)));
-}
-
-/// Избранные и привязанные устройства.
-class FavoritesPage extends StatefulWidget {
-  const FavoritesPage(this.c, {super.key});
+/// Все отмеченные звездой устройства и остальные привязанные.
+class FavoritesView extends StatelessWidget {
+  const FavoritesView(this.c, {super.key});
   final AppController c;
 
   @override
-  State<FavoritesPage> createState() => _FavoritesPageState();
-}
-
-class _FavoritesPageState extends State<FavoritesPage> {
-  late final Section _opened;
-  ModalRoute<void>? _route;
-
-  @override
-  void initState() {
-    super.initState();
-    _opened = widget.c.section;
-    widget.c.addListener(_leave);
-  }
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    _route = ModalRoute.of(context);
-  }
-
-  @override
-  void dispose() {
-    widget.c.removeListener(_leave);
-    super.dispose();
-  }
-
-  /// На широком окне open() не снимает экраны, поэтому уходим сами.
-  void _leave() {
-    final route = _route;
-    if (widget.c.section != _opened && route != null && route.isActive) {
-      route.navigator?.removeRoute(route);
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final c = widget.c;
-    return Scaffold(
-      body: AppBackground(
-        c.engine,
-        child: SafeArea(
-          child: ListenableBuilder(
-            listenable: c.engine,
-            builder: (context, _) => ListView(
-              padding: const EdgeInsets.all(16),
-              children: [
-                const Row(children: [
-                  BackButton(),
-                  Text('Избранное',
-                      style: TextStyle(
-                          fontSize: 22, fontWeight: FontWeight.w800)),
-                ]),
-                FavoritesSection(c),
-                const SizedBox(height: 8),
-                LinkedSection(c),
-              ],
-            ),
-          ),
+  Widget build(BuildContext context) => ListenableBuilder(
+        listenable: c.engine,
+        builder: (context, _) => ListView(
+          padding: EdgeInsets.all(c.desktop ? 28 : 16),
+          children: [
+            FavoritesSection(c, includeLinked: true),
+            const SizedBox(height: 8),
+            LinkedSection(c, hideFavorites: true),
+          ],
         ),
-      ),
-    );
-  }
+      );
 }
 
 bool _checkingUpdate = false;

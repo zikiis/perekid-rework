@@ -369,8 +369,11 @@ Future<void> showLinkRequest(
 
 /// Разделы видны всегда, даже пустые, чтобы функции не приходилось искать.
 class FavoritesSection extends StatelessWidget {
-  const FavoritesSection(this.c, {super.key});
+  const FavoritesSection(this.c, {super.key, this.includeLinked = false});
   final AppController c;
+
+  /// На экране «Избранное» показываем и привязанные устройства со звездой.
+  final bool includeLinked;
 
   @override
   Widget build(BuildContext context) {
@@ -379,7 +382,7 @@ class FavoritesSection extends StatelessWidget {
     // дважды.
     final favorites = [
       for (final contact in c.engine.contacts.favorites)
-        if (!contact.linked) contact
+        if (includeLinked || !contact.linked) contact
     ];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -399,14 +402,17 @@ class FavoritesSection extends StatelessWidget {
 }
 
 class LinkedSection extends StatelessWidget {
-  const LinkedSection(this.c, {super.key});
+  const LinkedSection(this.c, {super.key, this.hideFavorites = false});
   final AppController c;
+
+  /// Не повторять устройства, уже показанные в избранном.
+  final bool hideFavorites;
 
   @override
   Widget build(BuildContext context) {
     final linked = [
       for (final contact in c.engine.contacts.all)
-        if (contact.linked) contact
+        if (contact.linked && !(hideFavorites && contact.favorite)) contact
     ];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,

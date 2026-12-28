@@ -5,7 +5,6 @@ import 'app.dart';
 import 'contacts_view.dart';
 import 'dialogs.dart';
 import 'history_view.dart';
-import 'shell.dart';
 import 'theme.dart';
 import 'widgets.dart';
 
@@ -47,7 +46,7 @@ class HomeView extends StatelessWidget {
               _Tile(
                 icon: Icons.star_rounded,
                 title: 'Избранное',
-                onTap: () => openFavorites(c),
+                onTap: () => c.open(Section.favorites),
               ),
             ),
             const SizedBox(height: 12),
