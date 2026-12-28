@@ -3,7 +3,7 @@ import 'dart:io';
 
 /// Версия приложения. Меняйте вместе с `version:` в pubspec.yaml при каждом
 /// релизе — страница GitHub Releases сравнивается именно с этой строкой.
-const String appVersion = '1.2.0';
+const String appVersion = '1.2.1';
 
 /// Репозиторий, где публикуются релизы и .apk-ассет.
 const String updateRepoOwner = 'zikiis';

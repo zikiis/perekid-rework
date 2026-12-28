@@ -25,9 +25,9 @@ void main() {
       final controller = AppController(engine, NativeBridge());
       await tester.pumpWidget(PerekidApp(controller: controller));
       await tester.pump(const Duration(milliseconds: 500));
-      await tester.scrollUntilVisible(find.text('Пока нет перекидов'), 200,
+      await tester.scrollUntilVisible(find.text('Сегодня активности не обнаружено ;('), 200,
           scrollable: find.byType(Scrollable).first);
-      expect(find.text('Пока нет перекидов'), findsOneWidget);
+      expect(find.text('Сегодня активности не обнаружено ;('), findsOneWidget);
 
       for (final section in Section.values) {
         controller.open(section);

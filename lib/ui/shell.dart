@@ -2,8 +2,11 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 
+import '../core/update_check.dart';
 import 'app.dart';
 import 'background.dart';
+import 'contacts_view.dart';
+import 'dialogs.dart';
 import 'history_view.dart';
 import 'home_view.dart';
 import 'receive_view.dart';
@@ -70,6 +73,7 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
       c.desktop = constraints.maxWidth >= 840;
       if (!c.desktop) {
         return Scaffold(
+            drawer: AppDrawer(c),
             body: AppBackground(c.engine, child: SafeArea(child: HomeView(c))));
       }
       return Scaffold(
@@ -102,12 +106,24 @@ class _ShellState extends State<Shell> with WidgetsBindingObserver {
 }
 
 class _Sidebar extends StatelessWidget {
-  const _Sidebar(this.c);
+  const _Sidebar(this.c, {this.selected, this.beforeAction});
   final AppController c;
+
+  /// Подсвеченный пункт; без него берётся текущий раздел (ПК).
+  final Section? selected;
+
+  /// В телефонном меню сначала закрывает его.
+  final VoidCallback? beforeAction;
 
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
+    final current = selected ?? c.section;
+    void act(VoidCallback action) {
+      beforeAction?.call();
+      action();
+    }
+
     return Container(
       width: 240,
       padding: const EdgeInsets.all(14),
@@ -134,7 +150,7 @@ class _Sidebar extends StatelessWidget {
             Padding(
               padding: const EdgeInsets.only(bottom: 4),
               child: Material(
-                color: c.section == entry.key
+                color: current == entry.key
                     ? Palette.blue.withValues(alpha: 0.18)
                     : Colors.transparent,
                 borderRadius: BorderRadius.circular(14),
@@ -142,17 +158,23 @@ class _Sidebar extends StatelessWidget {
                   shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(14)),
                   leading: Icon(entry.value.$2,
-                      color: c.section == entry.key ? Palette.blue : p.muted),
+                      color: current == entry.key ? Palette.blue : p.muted),
                   title: Text(entry.value.$1),
-                  onTap: () => c.open(entry.key),
+                  onTap: () => act(() => c.open(entry.key)),
                 ),
               ),
             ),
           const Spacer(),
+          TextButton.icon(
+            icon: const Icon(Icons.system_update_rounded),
+            label: const Text('Проверить обновления'),
+            onPressed: () => act(() => checkUpdatesManually(c)),
+          ),
+          const SizedBox(height: 8),
           Panel(
             color: p.surfaceHigh,
             padding: const EdgeInsets.all(14),
-            onTap: () => c.open(Section.settings),
+            onTap: () => act(() => c.open(Section.settings)),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -171,6 +193,155 @@ class _Sidebar extends StatelessWidget {
   }
 }
 
+/// Боковое меню на телефоне: та же панель, что и на ПК.
+class AppDrawer extends StatelessWidget {
+  const AppDrawer(this.c, {super.key, this.selected = Section.home});
+  final AppController c;
+  final Section selected;
+
+  @override
+  Widget build(BuildContext context) => Drawer(
+        width: 260,
+        backgroundColor: context.palette.surface,
+        shape: const RoundedRectangleBorder(),
+        child: SafeArea(
+          child: ListenableBuilder(
+            listenable: Listenable.merge([c, c.engine]),
+            // Прокрутка нужна для низких экранов и альбомной ориентации.
+            builder: (context, _) => LayoutBuilder(
+              builder: (context, constraints) => SingleChildScrollView(
+                child: ConstrainedBox(
+                  constraints:
+                      BoxConstraints(minHeight: constraints.maxHeight),
+                  child: IntrinsicHeight(
+                    child: _Sidebar(
+                      c,
+                      selected: selected,
+                      beforeAction: () => Navigator.of(context).pop(),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+}
+
+void openFavorites(AppController c) {
+  c.navigatorKey.currentState
+      ?.push(MaterialPageRoute<void>(builder: (_) => FavoritesPage(c)));
+}
+
+/// Избранные и привязанные устройства.
+class FavoritesPage extends StatefulWidget {
+  const FavoritesPage(this.c, {super.key});
+  final AppController c;
+
+  @override
+  State<FavoritesPage> createState() => _FavoritesPageState();
+}
+
+class _FavoritesPageState extends State<FavoritesPage> {
+  late final Section _opened;
+  ModalRoute<void>? _route;
+
+  @override
+  void initState() {
+    super.initState();
+    _opened = widget.c.section;
+    widget.c.addListener(_leave);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _route = ModalRoute.of(context);
+  }
+
+  @override
+  void dispose() {
+    widget.c.removeListener(_leave);
+    super.dispose();
+  }
+
+  /// На широком окне open() не снимает экраны, поэтому уходим сами.
+  void _leave() {
+    final route = _route;
+    if (widget.c.section != _opened && route != null && route.isActive) {
+      route.navigator?.removeRoute(route);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = widget.c;
+    return Scaffold(
+      body: AppBackground(
+        c.engine,
+        child: SafeArea(
+          child: ListenableBuilder(
+            listenable: c.engine,
+            builder: (context, _) => ListView(
+              padding: const EdgeInsets.all(16),
+              children: [
+                const Row(children: [
+                  BackButton(),
+                  Text('Избранное',
+                      style: TextStyle(
+                          fontSize: 22, fontWeight: FontWeight.w800)),
+                ]),
+                FavoritesSection(c),
+                const SizedBox(height: 8),
+                LinkedSection(c),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+bool _checkingUpdate = false;
+
+/// Ручная проверка из меню. Использует те же функции и диалог, что и
+/// автопроверка; контроллер и update_check не меняются.
+Future<void> checkUpdatesManually(AppController c) async {
+  final navigator = c.navigatorKey.currentState;
+  if (navigator == null || _checkingUpdate) return;
+  _checkingUpdate = true;
+  try {
+    final route = DialogRoute<void>(
+      context: navigator.overlay!.context,
+      barrierDismissible: false,
+      builder: (_) => const BusyDialog('Проверяем обновления…'),
+    );
+    navigator.push(route);
+    final info = await checkForUpdate();
+    if (route.isActive) navigator.removeRoute(route);
+    if (info == null) {
+      c.toast('Новых версий не найдено. Если ждёте обновление, проверьте интернет.');
+      return;
+    }
+    final context = navigator.overlay?.context;
+    if (context == null || !context.mounted) return;
+    switch (await showUpdateDialog(context, info)) {
+      case UpdateAction.skip:
+        c.engine.settings.skippedVersion = info.version;
+        await c.engine.settings.save();
+      case UpdateAction.openGithub:
+        await c.bridge.open(info.htmlUrl);
+      case UpdateAction.downloadApk:
+        if (info.apkUrl != null) await c.bridge.open(info.apkUrl!);
+      case null:
+        break;
+    }
+  } finally {
+    _checkingUpdate = false;
+  }
+}
+
 /// Отдельный экран раздела на телефоне.
 class MobilePage extends StatelessWidget {
   const MobilePage(
@@ -179,17 +350,29 @@ class MobilePage extends StatelessWidget {
   final Section section;
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-        body: AppBackground(
-          controller.engine,
-          child: SafeArea(
-            child: Column(
+  Widget build(BuildContext context) {
+    final menu = section == Section.settings;
+    return Scaffold(
+      drawer: menu ? AppDrawer(controller, selected: section) : null,
+      body: AppBackground(
+        controller.engine,
+        child: SafeArea(
+          child: Column(
             children: [
               Padding(
                 padding: const EdgeInsets.fromLTRB(6, 6, 12, 0),
                 child: Row(
                   children: [
-                    const BackButton(),
+                    if (menu)
+                      Builder(
+                        builder: (context) => IconButton(
+                          tooltip: 'Меню',
+                          icon: const Icon(Icons.menu_rounded),
+                          onPressed: () => Scaffold.of(context).openDrawer(),
+                        ),
+                      )
+                    else
+                      const BackButton(),
                     Expanded(
                       child: Text(sections[section]!.$1,
                           style: const TextStyle(
@@ -201,6 +384,8 @@ class MobilePage extends StatelessWidget {
               Expanded(child: sectionView(controller, section)),
             ],
           ),
-        )),
-      );
+        ),
+      ),
+    );
+  }
 }
