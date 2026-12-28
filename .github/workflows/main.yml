@@ -40,9 +40,12 @@ jobs:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           channel: stable
           cache: true
+      - name: Short commit hash
+        shell: bash
+        run: echo "SHORT_SHA=${GITHUB_SHA::7}" >> "$GITHUB_ENV"
       - run: python3 tool/setup_platforms.py android
       - run: flutter pub get
-      - run: flutter build apk --release
+      - run: flutter build apk --release --dart-define=BUILD_SHA=${{ env.SHORT_SHA }}
       - run: mkdir -p dist && cp build/app/outputs/flutter-apk/app-release.apk dist/Perekid.apk
       - uses: actions/upload-artifact@v6
         with:
@@ -59,9 +62,12 @@ jobs:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           channel: stable
           cache: true
+      - name: Short commit hash
+        shell: bash
+        run: echo "SHORT_SHA=${GITHUB_SHA::7}" >> "$GITHUB_ENV"
       - run: python tool/setup_platforms.py windows
       - run: flutter pub get
-      - run: flutter build windows --release
+      - run: flutter build windows --release --dart-define=BUILD_SHA=${{ env.SHORT_SHA }}
       - name: Add Visual C++ runtime and make portable zip
         shell: pwsh
         run: |
@@ -96,15 +102,33 @@ jobs:
     permissions:
       contents: write
     steps:
+      # Checkout обязательно до download-artifact: он очищает рабочую папку.
+      - uses: actions/checkout@v5
+      - name: Read version
+        id: version
+        run: |
+          pub=$(sed -nE 's/^version: *([0-9]+\.[0-9]+\.[0-9]+).*/\1/p' pubspec.yaml)
+          app=$(sed -nE "s/^const String appVersion = '([^']+)';.*/\1/p" lib/core/update_check.dart)
+          if [ -z "$pub" ] || [ "$pub" != "$app" ]; then
+            echo "::error::pubspec.yaml ($pub) и appVersion ($app) не совпадают"
+            exit 1
+          fi
+          echo "value=$pub" >> "$GITHUB_OUTPUT"
       - uses: actions/download-artifact@v7
         with:
           path: dist
           merge-multiple: true
-      - env:
+      - name: Create release
+        env:
           GH_TOKEN: ${{ github.token }}
-        run: >
-          gh release create "v1.1.${{ github.run_number }}" dist/*
-          --repo "${{ github.repository }}"
-          --target "${{ github.sha }}"
-          --title "Pereкид 1.1.${{ github.run_number }}"
-          --notes "Perekid.apk для Android, Perekid-Setup.exe и portable-версия для Windows."
+          VERSION: ${{ steps.version.outputs.value }}
+        run: |
+          if gh release view "v$VERSION" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "::notice::Релиз v$VERSION уже есть. Для нового поднимите версию."
+            exit 0
+          fi
+          gh release create "v$VERSION" dist/* \
+            --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" \
+            --title "Pereкид $VERSION" \
+            --notes "Perekid.apk для Android, Perekid-Setup.exe и portable-версия для Windows."
